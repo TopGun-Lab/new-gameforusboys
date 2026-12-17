@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ألعاب السهرة — محلياً</title>
-  <link rel="stylesheet" href="style.css" />
+  <title>ألعاب السهرة</title>
+  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="online.css?v=6" />
 </head>
 <body>
   <div class="app">
@@ -55,7 +56,7 @@
 
       <div class="hub-intro">
         <h2>اختر اللعبة</h2>
-        <p class="muted">أربع ألعاب جماعية تعمل مباشرة على المتصفح بدون إنترنت.</p>
+        <p class="muted">أربع ألعاب جماعية — العبها مع أصدقائك أونلاين من أي مكان (أنشئ غرفة أعلاه وشارك الرابط).</p>
       </div>
 
       <div class="hub-grid">
@@ -623,11 +624,15 @@
     </section>
   </div>
 
-  <script src="questions.js?v=5"></script>
+  <script src="questions.js?v=6"></script>
   <script>
+    // Leave this as the address of your deployed Worker (the one running src/index.ts).
+    // If the site and the Worker are on the same address you can delete this block.
     window.ASBGHM_PARTY_HOST = "https://asbghm-party.7nfe10-git.workers.dev";
   </script>
-  <script src="online.js?v=5"></script>
-  <script src="game.js?v=5"></script>
+  <script src="online.js?v=6"></script>
+  <script src="game.js?v=6"></script>
+  <!-- must come AFTER game.js: it upgrades the game functions for online play -->
+  <script src="online-games.js?v=6"></script>
 </body>
 </html>
