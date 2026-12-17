@@ -747,10 +747,10 @@ button.big { font-size: 17px; padding: 13px 24px; }
   transition: opacity var(--dur-pop) var(--ease-out), transform var(--dur-pop) var(--ease-out);
 }
 
-@starting-style {
-  .feud-answer-slot.revealed { opacity: 0.4; transform: translateY(2px); }
-  .feud-steal-banner:not(.hidden) { opacity: 0; transform: translateY(-4px); }
-}
+  @starting-style {
+    .feud-answer-slot.revealed { opacity: 0.4; transform: translateY(2px); }
+    .feud-steal-banner:not(.hidden) { opacity: 0; transform: translateY(-4px); }
+  }
 
 #feud-team-a-card.active, #feud-team-b-card.active {
   border-color: var(--primary);
