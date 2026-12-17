@@ -1,1567 +1,148 @@
-// ===== Constants =====
-const TOTAL_TIME = 45;
-const MIN_CATEGORIES = 3;
-const HELP_PER_TEAM = 3;
-const FEUD_ROUNDS_COUNT = 5;
-const LB_TURN_TIME = 30;
+(function () {
+  const PARTY_NAME = "game-server";
+  const RATE_CAPACITY = 12;
+  const RATE_REFILL_PER_SEC = 12;
 
-// ===== Persistent Progress Storage =====
-const STORAGE_KEYS = {
-  feudUsed: "asbghm_feud_used_v1",
-  lbUsedPrompts: "asbghm_lb_used_prompts_v1",
-  triviaUsed: "asbghm_trivia_used_v1"
-};
-
-function loadSet(key) {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(key) || "[]"));
-  } catch {
-    return new Set();
-  }
-}
-
-function saveSet(key, set) {
-  try {
-    localStorage.setItem(key, JSON.stringify([...set]));
-  } catch {}
-}
-
-function clearProgressStorage() {
-  Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
-}
-
-// ===== Trivia State =====
-const state = {
-  teamA: { name: "الفريق أ", score: 0, help: [] },
-  teamB: { name: "الفريق ب", score: 0, help: [] },
-  current: "A",
-  selectedCategoryIds: new Set(["history", "geography", "science", "saudi", "sports", "gaming"]),
-  lobbyHelpA: [],
-  lobbyHelpB: [],
-  activeCategories: [],
-  used: new Set(),
-  active: null,
-  blockedTeam: null,
-  timerId: null,
-  timeLeft: TOTAL_TIME,
-  currentMultiplier: 1,
-  currentPitActive: false,
-  currentChoicesRendered: false
-};
-
-// ===== Family Feud State =====
-const feudState = {
-  teamA: { name: "الفريق أ", score: 0 },
-  teamB: { name: "الفريق ب", score: 0 },
-  current: "A",
-  startingTeam: "A",
-  rounds: [],
-  roundIndex: 0,
-  question: null,
-  revealed: [],
-  bank: 0,
-  strikes: 0,
-  stealMode: false,
-  stealTeam: null,
-  normalTeam: null,
-  roundOver: false
-};
-
-// ===== Game 3: Leaderboard State =====
-const lbState = {
-  playerA: { name: "اللاعب الأول", score: 0, guessesLeft: 5 },
-  playerB: { name: "اللاعب الثاني", score: 0, guessesLeft: 5 },
-  current: "A",
-  prompt: null,
-  usedAnswerIndexes: new Set(),
-  discovered: [],
-  turnTimeLeft: LB_TURN_TIME,
-  timerId: null,
-  gameOver: false
-};
-
-// ===== Game 4: Impostor State =====
-const impostorState = {
-  players: [],
-  pair: null,
-  roleIndex: 0,
-  askerIndex: 0,
-  answererIndex: 1,
-  promptIndex: 0,
-  votes: {},
-  votingIndex: 0,
-  suspectIndex: null,
-  guessCorrect: false
-};
-
-const IMP_AVATARS = ["🧑‍🌾", "🧑‍💻", "🧑‍🚀", "🧑‍🎨", "🕵️", "🧙", "🥷", "👩‍🔬"];
-
-// ===== Helpers =====
-function $(id) {
-  return document.getElementById(id);
-}
-
-function setHidden(id, hidden) {
-  const el = $(id);
-  if (!el) return;
-  el.classList.toggle("hidden", hidden);
-}
-
-function hideScreens(ids) {
-  ids.forEach((id) => setHidden(id, true));
-}
-
-function on(id, evt, fn) {
-  const el = $(id);
-  if (el) el.addEventListener(evt, fn);
-}
-
-function getHelpMeta(id) {
-  return HELP_CARDS.find((h) => h.id === id);
-}
-
-function shuffleArray(arr) {
-  return [...arr].sort(() => Math.random() - 0.5);
-}
-
-const ALL_SCREENS = [
-  "hub-screen",
-  "feud-screen",
-  "leaderboard-screen",
-  "impostor-screen",
-  "step-names",
-  "step-categories",
-  "step-help",
-  "game-screen"
-];
-
-// ===== Hub & Navigation =====
-function goToHub() {
-  clearTimer();
-  clearLbTimer();
-  setHidden("winner-modal", true);
-  setHidden("question-modal", true);
-  hideScreens(ALL_SCREENS);
-  setHidden("hub-screen", false);
-  setHidden("global-home-btn", true);
-}
-
-function openTriviaFlow() {
-  clearTimer();
-  clearLbTimer();
-  setHidden("winner-modal", true);
-  setHidden("question-modal", true);
-  hideScreens(ALL_SCREENS);
-  setHidden("step-names", false);
-  setHidden("global-home-btn", false);
-}
-
-function openFeudFlow() {
-  clearTimer();
-  clearLbTimer();
-  setHidden("winner-modal", true);
-  setHidden("question-modal", true);
-  hideScreens(ALL_SCREENS);
-  setHidden("feud-screen", false);
-  setHidden("feud-setup", false);
-  setHidden("feud-game", true);
-  setHidden("global-home-btn", false);
-}
-
-function openLeaderboardFlow() {
-  clearTimer();
-  clearLbTimer();
-  setHidden("winner-modal", true);
-  setHidden("question-modal", true);
-  hideScreens(ALL_SCREENS);
-  setHidden("leaderboard-screen", false);
-  setHidden("lb-setup", false);
-  setHidden("lb-game", true);
-  setHidden("global-home-btn", false);
-  populateLbTopics();
-}
-
-function openImpostorFlow() {
-  clearTimer();
-  clearLbTimer();
-  setHidden("winner-modal", true);
-  setHidden("question-modal", true);
-  hideScreens(ALL_SCREENS);
-  setHidden("impostor-screen", false);
-  setHidden("imp-setup", false);
-  setHidden("imp-roles", true);
-  setHidden("imp-discussion", true);
-  setHidden("imp-voting", true);
-  setHidden("imp-guess", true);
-  setHidden("imp-result", true);
-  setHidden("global-home-btn", false);
-}
-
-// ===== Game 3: Leaderboard Logic =====
-function populateLbTopics() {
-  const select = $("lb-topic-select");
-  if (!select) return;
-  select.innerHTML = "";
-  if (typeof LEADERBOARD_PROMPTS === "undefined") return;
-
-  const usedPrompts = loadSet(STORAGE_KEYS.lbUsedPrompts);
-  let pool = LEADERBOARD_PROMPTS.filter((p) => !usedPrompts.has(p.id));
-
-  if (pool.length === 0) {
-    usedPrompts.clear();
-    saveSet(STORAGE_KEYS.lbUsedPrompts, usedPrompts);
-    pool = LEADERBOARD_PROMPTS;
+  function getHost(overrideHost) {
+    let h = overrideHost || window.ASBGHM_PARTY_HOST || window.location.origin;
+    return String(h).trim().replace(/\/+$/, "");
   }
 
-  pool.forEach((p) => {
-    const opt = document.createElement("option");
-    opt.value = p.id;
-    opt.textContent = p.title;
-    select.appendChild(opt);
-  });
-}
-
-function startLeaderboardGame() {
-  if (typeof LEADERBOARD_PROMPTS === "undefined") return;
-
-  const nameA = $("lb-player-a-input").value.trim() || "اللاعب الأول";
-  const nameB = $("lb-player-b-input").value.trim() || "اللاعب الثاني";
-  const turns = parseInt($("lb-turns-select").value, 10) || 5;
-  const topicId = $("lb-topic-select").value;
-
-  const usedPrompts = loadSet(STORAGE_KEYS.lbUsedPrompts);
-  let chosenPrompt = LEADERBOARD_PROMPTS.find((p) => p.id === topicId);
-  let lbPool = LEADERBOARD_PROMPTS.filter((p) => !usedPrompts.has(p.id));
-
-  if (lbPool.length === 0) {
-    usedPrompts.clear();
-    saveSet(STORAGE_KEYS.lbUsedPrompts, usedPrompts);
-    lbPool = LEADERBOARD_PROMPTS;
+  function getWsHost(overrideHost) {
+    const h = getHost(overrideHost);
+    if (h.startsWith("wss://")) return h;
+    if (h.startsWith("https://")) return h.replace("https://", "wss://");
+    if (h.startsWith("http://")) return h.replace("http://", "ws://");
+    return "wss://" + h;
   }
 
-  if (!chosenPrompt || usedPrompts.has(chosenPrompt.id)) {
-    chosenPrompt = shuffleArray(lbPool)[0] || LEADERBOARD_PROMPTS[0];
-  }
-
-  const prompt = chosenPrompt;
-  usedPrompts.add(prompt.id);
-  saveSet(STORAGE_KEYS.lbUsedPrompts, usedPrompts);
-
-  lbState.playerA = { name: nameA, score: 0, guessesLeft: turns };
-  lbState.playerB = { name: nameB, score: 0, guessesLeft: turns };
-  lbState.current = "A";
-  lbState.prompt = prompt;
-  lbState.usedAnswerIndexes = new Set();
-  lbState.discovered = [];
-  lbState.gameOver = false;
-
-  setHidden("lb-setup", true);
-  setHidden("lb-game", false);
-
-  $("lb-prompt-title").textContent = prompt.prompt;
-  $("lb-topic-badge").textContent = prompt.title;
-  $("lb-topic-hint").textContent = prompt.hint || "";
-  setHidden("lb-feedback", true);
-  setHidden("lb-next-round-btn", true);
-  $("lb-last-points").textContent = "آخر نقاط: —";
-  $("lb-guess-input").value = "";
-  $("lb-guess-input").disabled = false;
-  $("lb-guess-btn").disabled = false;
-  $("lb-pass-btn").disabled = false;
-
-  renderLbScores();
-  renderLbDiscovered();
-  startLbTurnTimer();
-  $("lb-guess-input").focus();
-}
-
-function normalizeLbText(str) {
-  return String(str || "")
-    .toLowerCase()
-    .trim()
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ى/g, "ي")
-    .replace(/ة/g, "ه")
-    .replace(/ؤ/g, "و")
-    .replace(/ئ/g, "ي")
-    .replace(/[^\p{L}\p{N}\s]/gu, "")
-    .replace(/\s+/g, " ");
-}
-
-function renderLbScores() {
-  $("lb-player-a-label").textContent = lbState.playerA.name;
-  $("lb-player-b-label").textContent = lbState.playerB.name;
-  $("lb-player-a-score").textContent = lbState.playerA.score;
-  $("lb-player-b-score").textContent = lbState.playerB.score;
-
-  const isA = lbState.current === "A";
-  $("lb-player-a-card").classList.toggle("active", isA && !lbState.gameOver);
-  $("lb-player-b-card").classList.toggle("active", !isA && !lbState.gameOver);
-
-  const currentName = isA ? lbState.playerA.name : lbState.playerB.name;
-  $("lb-turn-indicator").textContent = lbState.gameOver ? "انتهى التحدي" : `دور: ${currentName}`;
-
-  $("lb-turns-left-badge").textContent =
-    `متبقي ${lbState.playerA.name}: ${lbState.playerA.guessesLeft} | ${lbState.playerB.name}: ${lbState.playerB.guessesLeft}`;
-
-  $("lb-found-count").textContent = `الإجابات المكتشفة: ${lbState.discovered.length}`;
-}
-
-function renderLbDiscovered() {
-  const container = $("lb-discovered-list");
-  container.innerHTML = "";
-
-  const sorted = [...lbState.discovered].sort((a, b) => b.points - a.points);
-
-  sorted.forEach((item) => {
-    const el = document.createElement("div");
-    el.className = "lb-discovered-item" + (item.points >= 300 ? " rare-high" : "");
-    el.innerHTML = `
-      <div class="lb-item-top">
-        <span>${item.name}</span>
-        <span class="lb-item-points">+${item.points}</span>
-      </div>
-      <div class="lb-item-meta">
-        <span>${item.tier}</span>
-        <span>بواسطة: ${item.by}</span>
-      </div>
-    `;
-    container.appendChild(el);
-  });
-}
-
-function submitLbGuess() {
-  if (lbState.gameOver || !lbState.prompt) return;
-
-  const input = $("lb-guess-input");
-  const raw = input.value.trim();
-  if (!raw) return;
-
-  const norm = normalizeLbText(raw);
-  input.value = "";
-
-  const answers = lbState.prompt.answers;
-  let foundIndex = -1;
-
-  for (let i = 0; i < answers.length; i++) {
-    const ans = answers[i];
-    const targets = [ans.name, ...(ans.aliases || [])].map(normalizeLbText);
-    if (targets.includes(norm)) {
-      foundIndex = i;
-      break;
+  function getPlayerId() {
+    let id = localStorage.getItem("asbghm_player_id");
+    if (!id) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : "p-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+      localStorage.setItem("asbghm_player_id", id);
     }
+    return id;
   }
 
-  if (foundIndex === -1) {
-    showLbFeedback(`❌ «${raw}» غير مدرجة أو غير صحيحة.`, "error");
-    passLbTurn();
-    return;
+  function generateRoomCode() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    let code = "";
+    for (const b of bytes) code += alphabet[b % alphabet.length];
+    return code;
   }
 
-  if (lbState.usedAnswerIndexes.has(foundIndex)) {
-    const existing = answers[foundIndex];
-    showLbFeedback(`⚠️ الإجابة «${existing.name}» تم ذكرها مسبقاً!`, "info");
-    return;
+  function normalizeRoomCode(code) {
+    return String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   }
 
-  const ans = answers[foundIndex];
-  lbState.usedAnswerIndexes.add(foundIndex);
-
-  const currentPlayer = lbState.current === "A" ? lbState.playerA : lbState.playerB;
-  currentPlayer.score += ans.points;
-
-  lbState.discovered.push({
-    name: ans.name,
-    points: ans.points,
-    tier: ans.tier,
-    by: currentPlayer.name
-  });
-
-  $("lb-last-points").textContent = `آخر نقاط: +${ans.points} (${ans.tier})`;
-  showLbFeedback(`✅ إجابة صحيحة: ${ans.name} — ${ans.tier} (+${ans.points} نقطة)!`, "success");
-
-  renderLbScores();
-  renderLbDiscovered();
-  advanceLbTurn();
-}
-
-function passLbTurn() {
-  if (lbState.gameOver) return;
-  advanceLbTurn();
-}
-
-function advanceLbTurn() {
-  if (lbState.gameOver) return;
-
-  clearLbTimer();
-
-  const currentPlayer = lbState.current === "A" ? lbState.playerA : lbState.playerB;
-  currentPlayer.guessesLeft = Math.max(0, currentPlayer.guessesLeft - 1);
-
-  renderLbScores();
-
-  if (lbState.playerA.guessesLeft <= 0 && lbState.playerB.guessesLeft <= 0) {
-    finishLeaderboardGame();
-    return;
+  function getRoomFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    return normalizeRoomCode(params.get("room") || "");
   }
 
-  lbState.current = lbState.current === "A" ? "B" : "A";
+  function setRoomInUrl(code) {
+    const url = new URL(window.location.href);
+    if (code) url.searchParams.set("room", code);
+    else url.searchParams.delete("room");
+    window.history.replaceState(null, "", url.toString());
+  }
 
-  const nextPlayer = lbState.current === "A" ? lbState.playerA : lbState.playerB;
-  if (nextPlayer.guessesLeft <= 0) {
-    const other = lbState.current === "A" ? lbState.playerB : lbState.playerA;
-    if (other.guessesLeft > 0) {
-      lbState.current = lbState.current === "A" ? "B" : "A";
-    } else {
-      finishLeaderboardGame();
-      return;
+  function connectOnlineRoom({ room, name = "لاعب", host, onState, onEvent, onError, onOpen }) {
+    const roomCode = normalizeRoomCode(room);
+    const wsBase = getWsHost(host);
+    const url = `${wsBase}/parties/${PARTY_NAME}/${roomCode}`;
+
+    let ws = null;
+    let tokens = RATE_CAPACITY;
+    let lastRefill = Date.now();
+    let closedByUser = false;
+
+    function allowSend() {
+      const now = Date.now();
+      tokens = Math.min(RATE_CAPACITY, tokens + ((now - lastRefill) / 1000) * RATE_REFILL_PER_SEC);
+      lastRefill = now;
+      if (tokens < 1) return false;
+      tokens -= 1;
+      return true;
     }
-  }
 
-  renderLbScores();
-  startLbTurnTimer();
-  $("lb-guess-input").focus();
-}
-
-function finishLeaderboardGame() {
-  lbState.gameOver = true;
-  clearLbTimer();
-
-  $("lb-guess-input").disabled = true;
-  $("lb-guess-btn").disabled = true;
-  $("lb-pass-btn").disabled = true;
-  setHidden("lb-next-round-btn", false);
-
-  const a = lbState.playerA.score;
-  const b = lbState.playerB.score;
-  let resultText = "";
-
-  if (a > b) resultText = `🏆 فاز ${lbState.playerA.name} بنتيجة ${a} مقابل ${b}!`;
-  else if (b > a) resultText = `🏆 فاز ${lbState.playerB.name} بنتيجة ${b} مقابل ${a}!`;
-  else resultText = `🤝 تعادل اللاعبان بنتيجة ${a} - ${b}!`;
-
-  showLbFeedback(resultText, a === b ? "info" : "success");
-  renderLbScores();
-}
-
-function showLbFeedback(text, type) {
-  const el = $("lb-feedback");
-  if (!el) return;
-  el.textContent = text;
-  el.className = "lb-feedback " + type;
-  el.classList.remove("hidden");
-}
-
-function startLbTurnTimer() {
-  clearLbTimer();
-  if (lbState.gameOver) return;
-
-  lbState.turnTimeLeft = LB_TURN_TIME;
-  $("lb-timer").textContent = lbState.turnTimeLeft;
-
-  lbState.timerId = setInterval(() => {
-    lbState.turnTimeLeft--;
-    $("lb-timer").textContent = Math.max(0, lbState.turnTimeLeft);
-
-    if (lbState.turnTimeLeft <= 0) {
-      clearLbTimer();
-      showLbFeedback("⏰ انتهى الوقت! ينتقل الدور للاعب الآخر.", "info");
-      passLbTurn();
+    function send(message) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      if (!allowSend()) return false;
+      ws.send(JSON.stringify(message));
+      return true;
     }
-  }, 1000);
-}
 
-function clearLbTimer() {
-  if (lbState.timerId) {
-    clearInterval(lbState.timerId);
-    lbState.timerId = null;
-  }
-}
+    function join(nextName = name) {
+      send({ type: "join", name: nextName, playerId: getPlayerId() });
+    }
 
-// ===== Family Feud Logic =====
-function startFeudGame() {
-  const nameA = $("feud-team-a-input").value.trim() || "الفريق أ";
-  const nameB = $("feud-team-b-input").value.trim() || "الفريق ب";
+    function openSocket() {
+      ws = new WebSocket(url);
 
-  feudState.teamA = { name: nameA, score: 0 };
-  feudState.teamB = { name: nameB, score: 0 };
-  feudState.startingTeam = "A";
-  feudState.current = "A";
-  feudState.roundIndex = 0;
+      ws.addEventListener("open", () => {
+        join(name);
+        if (onOpen) onOpen();
+      });
 
-  const usedFeud = loadSet(STORAGE_KEYS.feudUsed);
-  let feudPool = FEUD_QUESTIONS.filter((q) => !usedFeud.has(q.id));
-  if (feudPool.length < FEUD_ROUNDS_COUNT) {
-    usedFeud.clear();
-    saveSet(STORAGE_KEYS.feudUsed, usedFeud);
-    feudPool = FEUD_QUESTIONS;
-  }
-  feudState.rounds = shuffleArray(feudPool).slice(0, FEUD_ROUNDS_COUNT);
+      ws.addEventListener("message", (event) => {
+        let msg;
+        try { msg = JSON.parse(event.data); } catch { return; }
+        if (msg.type === "state" && onState) onState(msg.state);
+        else if (msg.type === "event" && onEvent) onEvent(msg);
+        else if (msg.type === "error" && onError) onError(msg.message);
+      });
 
-  setHidden("feud-setup", true);
-  setHidden("feud-game", false);
+      ws.addEventListener("error", () => {
+        if (onError) onError("فشل الاتصال بالسيرفر");
+      });
 
-  startFeudRound();
-}
-
-function startFeudRound() {
-  const q = feudState.rounds[feudState.roundIndex];
-
-  feudState.question = q;
-  feudState.revealed = q.answers.map(() => false);
-  feudState.bank = 0;
-  feudState.strikes = 0;
-  feudState.stealMode = false;
-  feudState.stealTeam = null;
-  feudState.normalTeam = null;
-  feudState.roundOver = false;
-  feudState.current = feudState.startingTeam;
-
-  const savedFeud = loadSet(STORAGE_KEYS.feudUsed);
-  savedFeud.add(q.id);
-  saveSet(STORAGE_KEYS.feudUsed, savedFeud);
-
-  $("feud-question").textContent = q.question;
-  setHidden("feud-steal-banner", true);
-  $("feud-steal-banner").textContent = "";
-
-  setHidden("feud-next-round-btn", true);
-  setHidden("feud-controls", false);
-  $("feud-guess-input").value = "";
-  $("feud-guess-input").disabled = false;
-  $("feud-guess-btn").disabled = false;
-  $("feud-strike-btn").disabled = false;
-
-  renderFeudBoard();
-  renderFeudStrikes();
-  renderFeudScores();
-  updateFeudBankBadge();
-}
-
-function renderFeudBoard() {
-  const container = $("feud-answers-board");
-  container.innerHTML = "";
-  if (!feudState.question) return;
-
-  feudState.question.answers.forEach((ans, idx) => {
-    const slot = document.createElement("div");
-    const isRevealed = feudState.revealed[idx];
-
-    slot.className = "feud-answer-slot" + (isRevealed ? " revealed" : "");
-    slot.dataset.index = idx;
-
-    if (isRevealed) {
-      slot.innerHTML = `
-        <span class="feud-answer-rank">${idx + 1}</span>
-        <span class="feud-answer-text">${ans.text}</span>
-        <span class="feud-answer-points">${ans.points}</span>
-      `;
-    } else {
-      slot.innerHTML = `
-        <span class="feud-answer-rank">${idx + 1}</span>
-        <span class="feud-answer-text">— — — —</span>
-        <span class="feud-answer-points">?</span>
-      `;
-      slot.addEventListener("click", () => {
-        if (!feudState.roundOver) revealFeudAnswer(idx);
+      ws.addEventListener("close", () => {
+        if (!closedByUser && onError) onError("انقطع الاتصال");
       });
     }
 
-    container.appendChild(slot);
-  });
-}
+    openSocket();
 
-function renderFeudStrikes() {
-  const container = $("feud-strikes");
-  container.innerHTML = "";
-  for (let i = 0; i < 3; i++) {
-    const mark = document.createElement("span");
-    mark.className = "strike-mark" + (i < feudState.strikes ? " active" : "");
-    mark.textContent = "✖";
-    container.appendChild(mark);
-  }
-}
-
-function renderFeudScores() {
-  $("feud-team-a-label").textContent = feudState.teamA.name;
-  $("feud-team-b-label").textContent = feudState.teamB.name;
-  $("feud-team-a-score").textContent = feudState.teamA.score;
-  $("feud-team-b-score").textContent = feudState.teamB.score;
-
-  const activeTeam = feudState.stealMode ? feudState.stealTeam : feudState.current;
-  $("feud-team-a-card").classList.toggle("active", activeTeam === "A");
-  $("feud-team-b-card").classList.toggle("active", activeTeam === "B");
-
-  const activeName = activeTeam === "A" ? feudState.teamA.name : feudState.teamB.name;
-  $("feud-turn-indicator").textContent = (feudState.stealMode ? "سرقة: " : "دور: ") + activeName;
-
-  $("feud-round-badge").textContent = `الجولة ${feudState.roundIndex + 1} من ${feudState.rounds.length}`;
-}
-
-function updateFeudBankBadge() {
-  $("feud-bank-badge").textContent = `نقاط الجولة: ${feudState.bank}`;
-}
-
-function normalizeFeudText(str) {
-  return String(str || "")
-    .toLowerCase()
-    .trim()
-    .replace(/[^\p{L}\p{N}\s]/gu, "")
-    .replace(/\s+/g, " ");
-}
-
-function checkFeudGuess() {
-  if (feudState.roundOver || !feudState.question) return;
-
-  const input = $("feud-guess-input");
-  const raw = input.value;
-  if (!raw.trim()) return;
-
-  const guessNorm = normalizeFeudText(raw);
-  let foundIndex = -1;
-
-  feudState.question.answers.forEach((ans, idx) => {
-    if (feudState.revealed[idx]) return;
-    const targets = [ans.text, ...(ans.accept || [])].map(normalizeFeudText);
-    if (targets.includes(guessNorm)) foundIndex = idx;
-  });
-
-  input.value = "";
-
-  if (foundIndex !== -1) revealFeudAnswer(foundIndex);
-  else addFeudStrike();
-}
-
-function revealFeudAnswer(index) {
-  if (feudState.roundOver) return;
-  if (feudState.revealed[index]) return;
-
-  feudState.revealed[index] = true;
-  const ans = feudState.question.answers[index];
-  feudState.bank += ans.points;
-
-  renderFeudBoard();
-  updateFeudBankBadge();
-
-  if (feudState.stealMode) {
-    finishFeudRound(feudState.stealTeam);
-    return;
+    return {
+      room: roomCode,
+      get socket() { return ws; },
+      send,
+      join,
+      setGame(gameType) { return send({ type: "set_game", gameType }); },
+      startGame(opts = {}) { return send({ type: "start_game", game: opts.game ?? null, turnSeconds: opts.turnSeconds ?? null }); },
+      sync(opts = {}) { return send({ type: "sync", game: opts.game, turnPlayerId: opts.turnPlayerId, turnSeconds: opts.turnSeconds }); },
+      action(action, payload = null) { return send({ type: "action", action, payload }); },
+      endGame() { return send({ type: "end_game" }); },
+      close() { closedByUser = true; if (ws) ws.close(); setRoomInUrl(""); }
+    };
   }
 
-  if (feudState.revealed.every(Boolean)) {
-    finishFeudRound(feudState.current);
-  }
-}
-
-function addFeudStrike() {
-  if (feudState.roundOver) return;
-
-  if (feudState.stealMode) {
-    finishFeudRound(feudState.normalTeam);
-    return;
+  function createRoom(options) {
+    const code = options.room ? normalizeRoomCode(options.room) : generateRoomCode();
+    setRoomInUrl(code);
+    return connectOnlineRoom({ ...options, room: code });
   }
 
-  feudState.strikes++;
-  renderFeudStrikes();
-
-  if (feudState.strikes >= 3) {
-    feudState.stealMode = true;
-    feudState.normalTeam = feudState.current;
-    feudState.stealTeam = feudState.current === "A" ? "B" : "A";
-
-    renderFeudScores();
-
-    const banner = $("feud-steal-banner");
-    banner.classList.remove("hidden");
-
-    const stealName = feudState.stealTeam === "A" ? feudState.teamA.name : feudState.teamB.name;
-    banner.textContent = `3 أخطاء! فرصة سرقة لـ ${stealName} — محاولة واحدة لسرقة ${feudState.bank} نقطة.`;
-    $("feud-guess-input").focus();
-  }
-}
-
-function finishFeudRound(winnerTeamKey) {
-  if (feudState.roundOver) return;
-  feudState.roundOver = true;
-
-  const team = winnerTeamKey === "A" ? feudState.teamA : feudState.teamB;
-  team.score += feudState.bank;
-
-  renderFeudScores();
-
-  const banner = $("feud-steal-banner");
-  banner.classList.remove("hidden");
-  banner.textContent = `انتهت الجولة: حصل ${team.name} على ${feudState.bank} نقطة.`;
-
-  $("feud-guess-input").disabled = true;
-  $("feud-guess-btn").disabled = true;
-  $("feud-strike-btn").disabled = true;
-
-  const nextBtn = $("feud-next-round-btn");
-  nextBtn.classList.remove("hidden");
-  nextBtn.textContent =
-    feudState.roundIndex + 1 >= feudState.rounds.length
-      ? "عرض النتيجة النهائية"
-      : "الجولة التالية";
-}
-
-function nextFeudRound() {
-  if (feudState.roundIndex + 1 >= feudState.rounds.length) {
-    showFeudFinal();
-    return;
+  function joinRoom(code, options) {
+    const roomCode = normalizeRoomCode(code);
+    setRoomInUrl(roomCode);
+    return connectOnlineRoom({ ...options, room: roomCode });
   }
 
-  feudState.roundIndex++;
-  feudState.startingTeam = feudState.startingTeam === "A" ? "B" : "A";
-  startFeudRound();
-}
-
-function showFeudFinal() {
-  setHidden("feud-next-round-btn", true);
-  setHidden("feud-controls", true);
-
-  const a = feudState.teamA.score;
-  const b = feudState.teamB.score;
-  let text = "";
-
-  if (a > b) text = `فاز ${feudState.teamA.name} بنتيجة ${a} مقابل ${b}`;
-  else if (b > a) text = `فاز ${feudState.teamB.name} بنتيجة ${b} مقابل ${a}`;
-  else text = `تعادل الفريقان بنتيجة ${a} - ${b}`;
-
-  const banner = $("feud-steal-banner");
-  banner.classList.remove("hidden");
-  banner.textContent = `انتهت اللعبة — ${text}`;
-}
-
-// ===== Trivia Logic =====
-function showStep(stepId) {
-  hideScreens(ALL_SCREENS);
-  setHidden(stepId, false);
-}
-
-function renderCategoryLibrary() {
-  const container = $("category-library");
-  container.innerHTML = "";
-
-  QUESTIONS.forEach((cat) => {
-    const isSelected = state.selectedCategoryIds.has(cat.id);
-    const card = document.createElement("div");
-    card.className = "library-card" + (isSelected ? " selected" : "");
-    card.dataset.catId = cat.id;
-
-    card.innerHTML = `
-      <div class="check-badge">✓</div>
-      <div class="poster" style="background: ${cat.gradient}">
-        <span>${cat.icon}</span>
-        <span class="poster-tag">${cat.tag}</span>
-      </div>
-      <div class="library-card-body">
-        <h3>${cat.name}</h3>
-        <div class="cat-meta">
-          <span>${cat.questions.length} أسئلة</span>
-          <span>200 - 600</span>
-        </div>
-      </div>
-    `;
-
-    card.addEventListener("click", () => toggleCategory(cat.id));
-    container.appendChild(card);
-  });
-
-  $("selected-cat-count").textContent = `المختار: ${state.selectedCategoryIds.size}`;
-}
-
-function toggleCategory(catId) {
-  if (state.selectedCategoryIds.has(catId)) state.selectedCategoryIds.delete(catId);
-  else state.selectedCategoryIds.add(catId);
-  renderCategoryLibrary();
-}
-
-function pickRandomCategories() {
-  const copy = shuffleArray(QUESTIONS);
-  const count = Math.min(6, copy.length);
-  state.selectedCategoryIds = new Set(copy.slice(0, count).map((c) => c.id));
-  renderCategoryLibrary();
-}
-
-function renderHelpLobby() {
-  renderHelpColumn("A");
-  renderHelpColumn("B");
-}
-
-function renderHelpColumn(teamKey) {
-  const grid = $(teamKey === "A" ? "team-a-help-grid" : "team-b-help-grid");
-  const counter = $(teamKey === "A" ? "team-a-help-count" : "team-b-help-count");
-  const selectedList = teamKey === "A" ? state.lobbyHelpA : state.lobbyHelpB;
-  grid.innerHTML = "";
-
-  HELP_CARDS.forEach((card) => {
-    const isSelected = selectedList.includes(card.id);
-    const el = document.createElement("div");
-    el.className = "help-choice-card" + (isSelected ? " selected" : "");
-    el.innerHTML = `
-      <div class="hc-top">
-        <span class="hc-icon">${card.icon}</span>
-        <span class="hc-limit">${card.limitText}</span>
-      </div>
-      <div class="hc-title">${card.title}</div>
-      <div class="hc-desc">${card.desc}</div>
-    `;
-    el.addEventListener("click", () => toggleHelpChoice(teamKey, card.id));
-    grid.appendChild(el);
-  });
-
-  counter.textContent = `${selectedList.length} / ${HELP_PER_TEAM}`;
-}
-
-function toggleHelpChoice(teamKey, helpId) {
-  const list = teamKey === "A" ? state.lobbyHelpA : state.lobbyHelpB;
-  const idx = list.indexOf(helpId);
-
-  if (idx !== -1) list.splice(idx, 1);
-  else {
-    if (list.length >= HELP_PER_TEAM) {
-      alert(`يمكن لكل فريق اختيار ${HELP_PER_TEAM} وسائل مساعدة فقط.`);
-      return;
-    }
-    list.push(helpId);
-  }
-  renderHelpColumn(teamKey);
-}
-
-function dealRandomHelpCards() {
-  const ids = HELP_CARDS.map((c) => c.id);
-  state.lobbyHelpA = shuffleArray(ids).slice(0, HELP_PER_TEAM);
-  state.lobbyHelpB = shuffleArray(ids).slice(0, HELP_PER_TEAM);
-  renderHelpLobby();
-}
-
-function startGameFromLobby() {
-  if (state.lobbyHelpA.length !== HELP_PER_TEAM || state.lobbyHelpB.length !== HELP_PER_TEAM) {
-    alert(`تأكد من اختيار ${HELP_PER_TEAM} وسائل مساعدة لكل فريق.`);
-    return;
-  }
-
-  state.teamA.score = 0;
-  state.teamB.score = 0;
-  state.current = "A";
-  state.blockedTeam = null;
-  state.teamA.help = state.lobbyHelpA.map((id) => ({ id, used: false }));
-  state.teamB.help = state.lobbyHelpB.map((id) => ({ id, used: false }));
-  state.activeCategories = QUESTIONS.filter((c) => state.selectedCategoryIds.has(c.id));
-  state.used.clear();
-
-  const savedTrivia = loadSet(STORAGE_KEYS.triviaUsed);
-  let allUsed = true;
-  state.activeCategories.forEach((cat, catIndex) => {
-    cat.questions.forEach((q, qIndex) => {
-      if (savedTrivia.has(`${cat.id}::${q.q}`)) {
-        state.used.add(`${catIndex}-${qIndex}`);
-      } else {
-        allUsed = false;
-      }
-    });
-  });
-
-  if (allUsed) {
-    state.used.clear();
-    saveSet(STORAGE_KEYS.triviaUsed, new Set());
-  }
-
-  showStep("game-screen");
-  renderScores();
-  renderBoard();
-}
-
-function restartSameSetup() {
-  setHidden("winner-modal", true);
-  startGameFromLobby();
-}
-
-function renderScores() {
-  $("team-a-label").textContent = state.teamA.name;
-  $("team-b-label").textContent = state.teamB.name;
-  $("team-a-score").textContent = state.teamA.score;
-  $("team-b-score").textContent = state.teamB.score;
-
-  const isA = state.current === "A";
-  $("team-a-card").classList.toggle("active", isA);
-  $("team-b-card").classList.toggle("active", !isA);
-  $("turn-indicator").textContent = "دور: " + (isA ? state.teamA.name : state.teamB.name);
-
-  renderTeamHelpPills("A");
-  renderTeamHelpPills("B");
-}
-
-function renderTeamHelpPills(teamKey) {
-  const container = $(teamKey === "A" ? "team-a-help-pills" : "team-b-help-pills");
-  const team = teamKey === "A" ? state.teamA : state.teamB;
-  container.innerHTML = "";
-
-  team.help.forEach((item) => {
-    const meta = getHelpMeta(item.id);
-    const pill = document.createElement("span");
-    pill.className = "help-pill";
-    if (item.used) pill.classList.add("used");
-    if (state.blockedTeam === teamKey && !item.used) {
-      pill.classList.add("blocked");
-      pill.textContent = `🚫 ${meta ? meta.icon : item.id}`;
-    } else {
-      pill.textContent = meta ? `${meta.icon} ${item.id === "multi" ? "Multi" : meta.title}` : item.id;
-    }
-    container.appendChild(pill);
-  });
-}
-
-function renderBoard() {
-  const board = $("board");
-  board.innerHTML = "";
-
-  state.activeCategories.forEach((cat, catIndex) => {
-    const card = document.createElement("article");
-    card.className = "category-card";
-    card.innerHTML = `
-      <div class="category-head">
-        <span class="cat-icon">${cat.icon}</span>
-        <h3>${cat.name}</h3>
-      </div>
-      <div class="q-grid"></div>
-    `;
-
-    const grid = card.querySelector(".q-grid");
-    cat.questions.forEach((question, qIndex) => {
-      const key = `${catIndex}-${qIndex}`;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "q-btn";
-      btn.dataset.key = key;
-      btn.textContent = question.value;
-
-      if (state.used.has(key)) {
-        btn.disabled = true;
-        btn.textContent = "✓ " + question.value;
-      }
-      grid.appendChild(btn);
-    });
-
-    board.appendChild(card);
-  });
-}
-
-function openQuestion(catIndex, qIndex) {
-  const category = state.activeCategories[catIndex];
-  const question = category.questions[qIndex];
-  const key = `${catIndex}-${qIndex}`;
-
-  state.active = { catIndex, qIndex, key, category, question, points: question.value };
-  state.currentMultiplier = 1;
-  state.currentPitActive = false;
-  state.currentChoicesRendered = false;
-
-  $("modal-category").textContent = `${category.icon} ${category.name}`;
-  $("modal-value").textContent = `${question.value} نقطة`;
-  $("question-text").textContent = question.q;
-  $("answer-text").textContent = question.a;
-  $("hint-text").textContent = question.hint || "لا يوجد تلميح.";
-
-  setHidden("hint-box", true);
-  setHidden("choices-box", true);
-  $("choices-grid").innerHTML = "";
-  setHidden("answer-box", true);
-  $("active-help-badges").innerHTML = "";
-
-  setHidden("reveal-btn", false);
-  setHidden("correct-btn", true);
-  setHidden("wrong-btn", true);
-  setHidden("close-btn", false);
-
-  state.timeLeft = TOTAL_TIME;
-  updateTimerDisplay();
-  clearTimer();
-
-  state.timerId = setInterval(() => {
-    state.timeLeft--;
-    updateTimerDisplay();
-    if (state.timeLeft <= 0) {
-      clearTimer();
-      revealAnswer();
-    }
-  }, 1000);
-
-  renderModalHelpButtons();
-
-  setHidden("question-modal", false);
-  $("question-modal").setAttribute("aria-hidden", "false");
-}
-
-function renderModalHelpButtons() {
-  const container = $("modal-help-buttons");
-  container.innerHTML = "";
-  const teamKey = state.current;
-  const team = teamKey === "A" ? state.teamA : state.teamB;
-  const isBlocked = state.blockedTeam === teamKey;
-
-  if (isBlocked) {
-    const note = document.createElement("span");
-    note.style.color = "#b84a45";
-    note.style.fontSize = "13px";
-    note.style.fontWeight = "700";
-    note.textContent = "🚫 تم حظرك من استخدام وسائل المساعدة في هذا الدور!";
-    container.appendChild(note);
-    state.blockedTeam = null;
-    renderTeamHelpPills("A");
-    renderTeamHelpPills("B");
-    return;
-  }
-
-  team.help.forEach((item) => {
-    const meta = getHelpMeta(item.id);
-    if (!meta) return;
-
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "help-action-btn";
-    btn.disabled = item.used || (item.id === "multi" && state.currentChoicesRendered);
-
-    const labelName = item.id === "multi" ? "اختيارات متعددة (Multi)" : meta.title;
-    btn.textContent = `${meta.icon} ${labelName}${item.used ? " (مستخدمة)" : ""}`;
-
-    btn.addEventListener("click", () => useHelpCard(teamKey, item));
-    container.appendChild(btn);
-  });
-}
-
-function useHelpCard(teamKey, item) {
-  if (!state.active || item.used) return;
-  if (!$("answer-box").classList.contains("hidden")) return;
-
-  const question = state.active.question;
-  item.used = true;
-
-  if (item.id === "multi") {
-    state.currentChoicesRendered = true;
-    renderMultiChoices(question);
-    addActiveBadge("🔤 اختيارات متعددة (Multi)");
-  } else if (item.id === "double") {
-    state.currentMultiplier = 2;
-    addActiveBadge("2x مضاعفة النقاط");
-  } else if (item.id === "hint") {
-    setHidden("hint-box", false);
-    addActiveBadge("💡 تلميح مفعّل");
-  } else if (item.id === "time") {
-    state.timeLeft += 20;
-    updateTimerDisplay();
-    addActiveBadge("📞 +20 ثانية");
-  } else if (item.id === "block") {
-    const opponent = teamKey === "A" ? "B" : "A";
-    state.blockedTeam = opponent;
-    addActiveBadge("🚫 حظر الخصم في دوره القادم");
-  } else if (item.id === "pit") {
-    state.currentPitActive = true;
-    addActiveBadge("🕳️ الحفرة (-200 عند الخطأ)");
-  }
-
-  renderTeamHelpPills("A");
-  renderTeamHelpPills("B");
-  renderModalHelpButtons();
-}
-
-function addActiveBadge(text) {
-  const badge = document.createElement("span");
-  badge.className = "active-badge";
-  badge.textContent = text;
-  $("active-help-badges").appendChild(badge);
-}
-
-function renderMultiChoices(question) {
-  const box = $("choices-box");
-  const grid = $("choices-grid");
-  const opts = shuffleArray(question.options);
-
-  grid.innerHTML = "";
-  box.classList.remove("hidden");
-
-  const letters = ["أ", "ب", "ج", "د"];
-  opts.forEach((opt, idx) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "choice-btn";
-    btn.textContent = `${letters[idx]}) ${opt}`;
-
-    btn.addEventListener("click", () => {
-      if (btn.disabled) return;
-      if (opt === question.a) {
-        btn.classList.add("correct");
-        btn.disabled = true;
-      } else {
-        btn.classList.add("wrong");
-        btn.disabled = true;
-      }
-    });
-    grid.appendChild(btn);
-  });
-}
-
-function revealAnswer() {
-  if (!state.active) return;
-  clearTimer();
-  setHidden("answer-box", false);
-  setHidden("reveal-btn", true);
-  setHidden("correct-btn", false);
-  setHidden("wrong-btn", false);
-  $("timer").textContent = state.timeLeft <= 0 ? "انتهى الوقت" : "—";
-}
-
-function award(isCorrect) {
-  if (!state.active) return;
-
-  const { key, points } = state.active;
-  const currentTeam = state.current === "A" ? state.teamA : state.teamB;
-  const opponentTeam = state.current === "A" ? state.teamB : state.teamA;
-
-  if (isCorrect) {
-    currentTeam.score += points * state.currentMultiplier;
-  } else if (state.currentPitActive) {
-    currentTeam.score = Math.max(0, currentTeam.score - 200);
-    opponentTeam.score += 200;
-  }
-
-  state.used.add(key);
-
-  const savedTrivia = loadSet(STORAGE_KEYS.triviaUsed);
-  savedTrivia.add(`${state.active.category.id}::${state.active.question.q}`);
-  saveSet(STORAGE_KEYS.triviaUsed, savedTrivia);
-
-  state.currentPitActive = false;
-  state.currentMultiplier = 1;
-
-  closeQuestionModal();
-  renderBoard();
-  renderScores();
-
-  state.current = state.current === "A" ? "B" : "A";
-  renderScores();
-
-  if (state.used.size >= totalBoardQuestions()) showWinner();
-}
-
-function totalBoardQuestions() {
-  return state.activeCategories.reduce((sum, c) => sum + c.questions.length, 0);
-}
-
-function closeQuestionModal() {
-  clearTimer();
-  setHidden("question-modal", true);
-  $("question-modal").setAttribute("aria-hidden", "true");
-  state.active = null;
-}
-
-function clearTimer() {
-  if (state.timerId) {
-    clearInterval(state.timerId);
-    state.timerId = null;
-  }
-}
-
-function updateTimerDisplay() {
-  $("timer").textContent = Math.max(0, state.timeLeft);
-}
-
-function showWinner() {
-  const a = state.teamA.score;
-  const b = state.teamB.score;
-  let text = "";
-
-  if (a > b) text = `فاز ${state.teamA.name} بنتيجة ${a} مقابل ${b}`;
-  else if (b > a) text = `فاز ${state.teamB.name} بنتيجة ${b} مقابل ${a}`;
-  else text = `تعادل الفريقان بنتيجة ${a} - ${b}`;
-
-  $("winner-text").textContent = text;
-  setHidden("winner-modal", false);
-}
-
-// ===== Game 4: Impostor Logic =====
-function startImpostorGame() {
-  const count = parseInt($("imp-player-count").value, 10) || 4;
-  let impCount = parseInt($("imp-impostor-count").value, 10) || 1;
-  if (count < 5) impCount = 1;
-  if (impCount >= count - 1) impCount = 1;
-
-  const rawNames = ($("imp-player-names").value || "")
-    .split(/[,،]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const players = [];
-  for (let i = 0; i < count; i++) {
-    players.push({
-      name: rawNames[i] || `لاعب ${i + 1}`,
-      avatar: IMP_AVATARS[i % IMP_AVATARS.length],
-      word: "",
-      isImpostor: false
-    });
-  }
-
-  const pair = IMPOSTOR_PAIRS[Math.floor(Math.random() * IMPOSTOR_PAIRS.length)];
-  const indexes = players.map((_, idx) => idx);
-  const shuffledIdx = shuffleArray(indexes);
-  const impostorSet = new Set(shuffledIdx.slice(0, impCount));
-
-  players.forEach((p, idx) => {
-    if (impostorSet.has(idx)) {
-      p.isImpostor = true;
-      p.word = pair.impostor;
-    } else {
-      p.isImpostor = false;
-      p.word = pair.civilian;
-    }
-  });
-
-  impostorState.players = players;
-  impostorState.pair = pair;
-  impostorState.roleIndex = 0;
-  impostorState.askerIndex = 0;
-  impostorState.answererIndex = 1 % count;
-  impostorState.promptIndex = 0;
-  impostorState.votes = {};
-  impostorState.votingIndex = 0;
-  impostorState.suspectIndex = null;
-  impostorState.guessCorrect = false;
-
-  setHidden("imp-setup", true);
-  setHidden("imp-roles", false);
-  renderImpRoleStep();
-}
-
-function renderImpRoleStep() {
-  const p = impostorState.players[impostorState.roleIndex];
-  if (!p) return;
-
-  $("imp-current-player-name").textContent = p.name;
-  $("imp-card-category").textContent = impostorState.pair.category;
-  $("imp-card-word").textContent = p.word;
-
-  setHidden("imp-card-open", true);
-  setHidden("imp-card-closed", false);
-}
-
-function revealImpRoleCard() {
-  setHidden("imp-card-closed", true);
-  setHidden("imp-card-open", false);
-}
-
-function hideAndNextImpRole() {
-  impostorState.roleIndex++;
-  if (impostorState.roleIndex >= impostorState.players.length) {
-    setHidden("imp-roles", true);
-    setHidden("imp-discussion", false);
-    startImpDiscussion();
-  } else {
-    renderImpRoleStep();
-  }
-}
-
-function startImpDiscussion() {
-  impostorState.promptIndex = Math.floor(Math.random() * IMPOSTOR_PROMPTS.length);
-  $("imp-suggested-question").textContent = IMPOSTOR_PROMPTS[impostorState.promptIndex];
-  $("imp-round-label").textContent = "السؤال 1";
-  renderImpTable();
-}
-
-function renderImpTable() {
-  const ring = $("imp-table-ring");
-  ring.innerHTML = "";
-
-  const players = impostorState.players;
-  const n = players.length;
-  const asker = players[impostorState.askerIndex];
-  const answerer = players[impostorState.answererIndex];
-
-  $("imp-asker-display").textContent = asker ? asker.name : "—";
-  $("imp-answerer-display").textContent = answerer ? answerer.name : "—";
-
-  players.forEach((p, idx) => {
-    const angle = (-90 + (360 / n) * idx) * (Math.PI / 180);
-    const radiusX = 42;
-    const radiusY = 38;
-    const x = 50 + Math.cos(angle) * radiusX;
-    const y = 50 + Math.sin(angle) * radiusY;
-
-    const el = document.createElement("div");
-    el.className = "imp-avatar-seat";
-    el.style.left = `${x}%`;
-    el.style.top = `${y}%`;
-
-    let roleTag = "";
-    if (idx === impostorState.askerIndex) roleTag = "يسأل الحين";
-    else if (idx === impostorState.answererIndex) roleTag = "يجاوب";
-
-    el.innerHTML = `
-      <div class="imp-avatar-bubble">${idx === impostorState.askerIndex ? "؟" : "💬"}</div>
-      <div class="imp-avatar-frame ${idx === impostorState.askerIndex ? "asking" : ""}">
-        <span>${p.avatar}</span>
-      </div>
-      <div class="imp-avatar-name">${p.name}</div>
-      ${roleTag ? `<div class="imp-avatar-role">${roleTag}</div>` : ""}
-    `;
-    ring.appendChild(el);
-  });
-}
-
-function nextImpPrompt() {
-  impostorState.promptIndex = (impostorState.promptIndex + 1) % IMPOSTOR_PROMPTS.length;
-  $("imp-suggested-question").textContent = IMPOSTOR_PROMPTS[impostorState.promptIndex];
-}
-
-function nextImpTurn() {
-  const n = impostorState.players.length;
-  impostorState.answererIndex = (impostorState.askerIndex + 1) % n;
-  impostorState.askerIndex = impostorState.answererIndex;
-  impostorState.answererIndex = (impostorState.askerIndex + 1) % n;
-
-  const qNum = $("imp-round-label");
-  const currentNum = parseInt((qNum.textContent || "").replace(/\D/g, ""), 10) || 1;
-  qNum.textContent = `السؤال ${currentNum + 1}`;
-
-  renderImpTable();
-}
-
-function goToImpVoting() {
-  setHidden("imp-discussion", true);
-  setHidden("imp-voting", false);
-  impostorState.votes = {};
-  impostorState.votingIndex = 0;
-  renderImpVotingStep();
-}
-
-function renderImpVotingStep() {
-  const voter = impostorState.players[impostorState.votingIndex];
-  if (!voter) return;
-
-  $("imp-voter-prompt").textContent = `دور ${voter.name}: اضغط على اللاعب الذي تشك أنه خارج الدائرة (الجاسوس):`;
-
-  const grid = $("imp-vote-grid");
-  grid.innerHTML = "";
-
-  impostorState.players.forEach((p, idx) => {
-    if (idx === impostorState.votingIndex) return;
-
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "imp-vote-btn";
-    btn.innerHTML = `<span>${p.avatar}</span> <strong>${p.name}</strong>`;
-    btn.addEventListener("click", () => recordImpVote(idx));
-    grid.appendChild(btn);
-  });
-}
-
-function recordImpVote(suspectIdx) {
-  impostorState.votes[impostorState.votingIndex] = suspectIdx;
-  impostorState.votingIndex++;
-
-  if (impostorState.votingIndex >= impostorState.players.length) {
-    const tally = {};
-    Object.values(impostorState.votes).forEach((idx) => {
-      tally[idx] = (tally[idx] || 0) + 1;
-    });
-
-    let maxVotes = -1;
-    let topIdx = 0;
-    Object.entries(tally).forEach(([idxStr, count]) => {
-      if (count > maxVotes) {
-        maxVotes = count;
-        topIdx = parseInt(idxStr, 10);
-      }
-    });
-
-    impostorState.suspectIndex = topIdx;
-    goToImpGuess();
-  } else {
-    renderImpVotingStep();
-  }
-}
-
-function goToImpGuess() {
-  setHidden("imp-voting", true);
-  setHidden("imp-guess", false);
-
-  const suspect = impostorState.players[impostorState.suspectIndex];
-  $("imp-guess-title").textContent = `المشتبه به: ${suspect.name}`;
-  $("imp-guess-subtitle").textContent = suspect.isImpostor
-    ? `${suspect.name} هو الجاسوس فعلاً! لديه فرصة أخيرة لإنقاذ نفسه بتخمين الكلمة الأصلية.`
-    : `${suspect.name} بريء! لديه فرصة لتخمين الكلمة الأصلية ليكسب الجولة للفريق.`;
-
-  const input = $("imp-guess-input");
-  input.value = "";
-  input.focus();
-}
-
-function submitImpGuess(skip = false) {
-  const suspect = impostorState.players[impostorState.suspectIndex];
-  const raw = ($("imp-guess-input").value || "").trim();
-
-  if (!skip && raw) {
-    const norm = normalizeLbText(raw);
-    const target = normalizeLbText(impostorState.pair.civilian);
-    impostorState.guessCorrect = norm === target || target.includes(norm) || norm.includes(target);
-  } else {
-    impostorState.guessCorrect = false;
-  }
-
-  setHidden("imp-guess", true);
-  setHidden("imp-result", false);
-  renderImpResult();
-}
-
-function renderImpResult() {
-  const suspect = impostorState.players[impostorState.suspectIndex];
-  const impostors = impostorState.players.filter((p) => p.isImpostor);
-
-  let civiliansWin = false;
-  if (suspect.isImpostor && !impostorState.guessCorrect) {
-    civiliansWin = true;
-  }
-
-  $("imp-result-title").textContent = civiliansWin
-    ? "🎉 فاز المواطنون! تم كشف الجاسوس"
-    : "🕵️ فاز الجاسوس / الجواسيس!";
-
-  const impNames = impostors.map((p) => p.name).join(" و ");
-
-  $("imp-result-body").innerHTML = `
-    <div class="imp-result-cards">
-      <div class="imp-res-card civilian">
-        <span>الكلمة الأصلية (المواطنون)</span>
-        <strong>${impostorState.pair.civilian}</strong>
-      </div>
-      <div class="imp-res-card impostor">
-        <span>الكلمة المزيفة (الجاسوس)</span>
-        <strong>${impostorState.pair.impostor}</strong>
-      </div>
-    </div>
-    <p class="imp-res-line">الجاسوس كان: <strong>${impNames}</strong></p>
-    <p class="imp-res-line">المصوّت عليه: <strong>${suspect.name}</strong> ${suspect.isImpostor ? "(جاسوس)" : "(بريء)"} — ${impostorState.guessCorrect ? "نجح في تخمين الكلمة!" : "لم ينجح في التخمين"}</p>
-  `;
-}
-
-// ===== Init =====
-document.addEventListener("DOMContentLoaded", init);
-
-function init() {
-  // Trivia
-  on("to-categories-btn", "click", () => {
-    const nameA = $("team-a-input").value.trim() || "الفريق أ";
-    const nameB = $("team-b-input").value.trim() || "الفريق ب";
-    state.teamA.name = nameA;
-    state.teamB.name = nameB;
-    $("help-team-a-title").textContent = nameA;
-    $("help-team-b-title").textContent = nameB;
-    showStep("step-categories");
-    renderCategoryLibrary();
-  });
-
-  on("back-to-names-btn", "click", () => showStep("step-names"));
-  on("clear-cats-btn", "click", () => {
-    state.selectedCategoryIds.clear();
-    renderCategoryLibrary();
-  });
-  on("select-random-cats-btn", "click", pickRandomCategories);
-
-  on("to-help-btn", "click", () => {
-    if (state.selectedCategoryIds.size < MIN_CATEGORIES) {
-      alert(`اختر ${MIN_CATEGORIES} فئات على الأقل للبدء.`);
-      return;
-    }
-    showStep("step-help");
-    renderHelpLobby();
-  });
-
-  on("back-to-cats-btn", "click", () => {
-    showStep("step-categories");
-    renderCategoryLibrary();
-  });
-  on("deal-help-btn", "click", dealRandomHelpCards);
-  on("start-game-btn", "click", startGameFromLobby);
-
-  on("reset-btn", "click", () => {
-    setHidden("winner-modal", true);
-    showStep("step-categories");
-    renderCategoryLibrary();
-  });
-
-  on("reveal-btn", "click", revealAnswer);
-  on("correct-btn", "click", () => award(true));
-  on("wrong-btn", "click", () => award(false));
-  on("close-btn", "click", closeQuestionModal);
-
-  on("play-again-same-btn", "click", restartSameSetup);
-  on("play-new-setup-btn", "click", () => {
-    setHidden("winner-modal", true);
-    showStep("step-categories");
-    renderCategoryLibrary();
-  });
-
-  // Family Feud
-  on("feud-start-btn", "click", startFeudGame);
-  on("feud-guess-btn", "click", checkFeudGuess);
-  on("feud-guess-input", "keydown", (e) => {
-    if (e.key === "Enter") checkFeudGuess();
-  });
-  on("feud-strike-btn", "click", addFeudStrike);
-  on("feud-next-round-btn", "click", nextFeudRound);
-  on("feud-reset-btn", "click", () => {
-    setHidden("feud-game", true);
-    setHidden("feud-setup", false);
-  });
-
-  // Leaderboard
-  on("lb-start-btn", "click", startLeaderboardGame);
-  on("lb-guess-btn", "click", submitLbGuess);
-  on("lb-guess-input", "keydown", (e) => {
-    if (e.key === "Enter") submitLbGuess();
-  });
-  on("lb-pass-btn", "click", () => {
-    showLbFeedback("⏭️ تم تخطي الدور.", "info");
-    passLbTurn();
-  });
-  on("lb-next-round-btn", "click", () => {
-    setHidden("lb-game", true);
-    setHidden("lb-setup", false);
-    populateLbTopics();
-  });
-  on("lb-reset-btn", "click", () => {
-    clearLbTimer();
-    setHidden("lb-game", true);
-    setHidden("lb-setup", false);
-    populateLbTopics();
-  });
-
-  // Impostor
-  on("imp-start-btn", "click", startImpostorGame);
-  on("imp-reveal-card-btn", "click", revealImpRoleCard);
-  on("imp-hide-card-btn", "click", hideAndNextImpRole);
-  on("imp-next-prompt-btn", "click", nextImpPrompt);
-  on("imp-next-turn-btn", "click", nextImpTurn);
-  on("imp-go-vote-btn", "click", goToImpVoting);
-  on("imp-guess-submit-btn", "click", () => submitImpGuess(false));
-  on("imp-guess-skip-btn", "click", () => submitImpGuess(true));
-  on("imp-guess-input", "keydown", (e) => {
-    if (e.key === "Enter") submitImpGuess(false);
-  });
-  on("imp-play-again-btn", "click", startImpostorGame);
-
-  // Board click delegation
-  const boardEl = $("board");
-  if (boardEl) {
-    boardEl.addEventListener("click", (e) => {
-      const btn = e.target.closest(".q-btn");
-      if (!btn || btn.disabled) return;
-      const [catIdx, qIdx] = btn.dataset.key.split("-").map(Number);
-      openQuestion(catIdx, qIdx);
-    });
-  }
-  if (typeof document !== "undefined") {
+  window.Online = {
+    createRoom,
+    joinRoom,
+    connectOnlineRoom,
+    getRoomFromUrl,
+    generateRoomCode,
+    normalizeRoomCode,
+    currentRoom: null
+  };
+
+  // Bind UI buttons as soon as DOM is ready
   document.addEventListener("DOMContentLoaded", () => {
     const statusBadge = document.getElementById("online-status-badge");
     const nameInput = document.getElementById("online-name-input");
@@ -1576,71 +157,71 @@ function init() {
 
     let current = null;
 
-    function renderState(roomState) {
-      if (!roomState) return;
-      roomCodeEl.textContent = roomState.code;
-      const names = (roomState.players || [])
-        .filter((p) => p.connected)
-        .map((p) => p.name)
-        .join("، ");
-      playersEl.textContent = names || "لا يوجد لاعبون";
-      roomInfo.classList.remove("hidden");
-      copyBtn.classList.remove("hidden");
-      leaveBtn.classList.remove("hidden");
-      statusBadge.textContent =
-        roomState.phase === "lobby" ? "في الانتظار" : "اللعبة جارية";
+    function showRoomInfo(code, playersText = "جارٍ الاتصال...") {
+      if (roomCodeEl) roomCodeEl.textContent = code;
+      if (playersEl) playersEl.textContent = playersText;
+      roomInfo?.classList.remove("hidden");
+      copyBtn?.classList.remove("hidden");
+      leaveBtn?.classList.remove("hidden");
     }
 
-    function bindRoom(api) {
-      if (current) current.close();
-      current = api;
-      window.Online.currentRoom = api;
-      roomCodeEl.textContent = api.room;
-      roomInfo.classList.remove("hidden");
-      copyBtn.classList.remove("hidden");
-      leaveBtn.classList.remove("hidden");
+    function renderState(s) {
+      if (!s) return;
+      showRoomInfo(
+        s.code,
+        (s.players || []).filter((p) => p.connected).map((p) => p.name).join("، ") || "لا يوجد لاعبون"
+      );
+      if (statusBadge) {
+        statusBadge.textContent = s.phase === "lobby" ? "متصل — في الانتظار" : "متصل — اللعبة جارية";
+      }
     }
 
     createBtn?.addEventListener("click", () => {
-      const name = nameInput.value.trim() || "المضيف";
-      const api = window.Online.createRoom({
+      const name = (nameInput?.value || "المضيف").trim();
+      if (current) current.close();
+
+      // Generate and display code immediately
+      const code = window.Online.generateRoomCode();
+      setRoomInUrl(code);
+      showRoomInfo(code, "جارٍ الاتصال...");
+      if (statusBadge) statusBadge.textContent = "جارٍ الاتصال...";
+
+      current = window.Online.createRoom({
+        room: code,
         name,
         onOpen: () => {
-          statusBadge.textContent = "متصل";
+          if (statusBadge) statusBadge.textContent = "متصل — في الانتظار";
         },
-        onState: (s) => {
-          bindRoom(api);
-          renderState(s);
-        },
-        onEvent: (ev) => {
-          window.dispatchEvent(new CustomEvent("asbghm:online-event", { detail: ev }));
-        },
+        onState: (s) => renderState(s),
+        onEvent: (ev) => window.dispatchEvent(new CustomEvent("asbghm:online-event", { detail: ev })),
         onError: (msg) => {
-          statusBadge.textContent = "خطأ: " + msg;
+          if (statusBadge) statusBadge.textContent = "خطأ: " + msg;
         }
       });
+      window.Online.currentRoom = current;
     });
 
     joinBtn?.addEventListener("click", () => {
-      const code = window.Online.normalizeRoomCode(codeInput.value);
-      if (!code) return alert("أدخل كود الغرفة");
-      const name = nameInput.value.trim() || "لاعب";
-      const api = window.Online.joinRoom(code, {
+      const code = normalizeRoomCode(codeInput?.value || "");
+      if (!code) return alert("أدخل كود الغرفة أولاً");
+      const name = (nameInput?.value || "لاعب").trim();
+      if (current) current.close();
+
+      showRoomInfo(code, "جارٍ الانضمام...");
+      if (statusBadge) statusBadge.textContent = "جارٍ الانضمام...";
+
+      current = window.Online.joinRoom(code, {
         name,
         onOpen: () => {
-          statusBadge.textContent = "متصل";
+          if (statusBadge) statusBadge.textContent = "متصل";
         },
-        onState: (s) => {
-          bindRoom(api);
-          renderState(s);
-        },
-        onEvent: (ev) => {
-          window.dispatchEvent(new CustomEvent("asbghm:online-event", { detail: ev }));
-        },
+        onState: (s) => renderState(s),
+        onEvent: (ev) => window.dispatchEvent(new CustomEvent("asbghm:online-event", { detail: ev })),
         onError: (msg) => {
-          statusBadge.textContent = "خطأ: " + msg;
+          if (statusBadge) statusBadge.textContent = "خطأ: " + msg;
         }
       });
+      window.Online.currentRoom = current;
     });
 
     copyBtn?.addEventListener("click", async () => {
@@ -1652,22 +233,21 @@ function init() {
         copyBtn.textContent = "تم النسخ ✓";
         setTimeout(() => (copyBtn.textContent = "نسخ رابط الغرفة"), 1800);
       } catch {
-        prompt("انسخ الرابط:", url.toString());
+        prompt("انسخ رابط الغرفة:", url.toString());
       }
     });
 
     leaveBtn?.addEventListener("click", () => {
       if (current) current.close();
       current = null;
-      roomInfo.classList.add("hidden");
-      copyBtn.classList.add("hidden");
-      leaveBtn.classList.add("hidden");
-      statusBadge.textContent = "غير متصل";
+      window.Online.currentRoom = null;
+      roomInfo?.classList.add("hidden");
+      copyBtn?.classList.add("hidden");
+      leaveBtn?.classList.add("hidden");
+      if (statusBadge) statusBadge.textContent = "غير متصل";
     });
 
-    // Auto-fill code if opened with ?room=ABC123
-    const urlCode = window.Online.getRoomFromUrl();
+    const urlCode = getRoomFromUrl();
     if (urlCode && codeInput) codeInput.value = urlCode;
   });
-}
-}
+})();
