@@ -622,9 +622,9 @@
     </section>
   </div>
 
-  <script src="questions.js?v=25"></script>
-  <script src="questions-extra.js?v=25"></script>
-  <script src="game.js?v=25"></script>
+  <script src="questions.js?v=26"></script>
+  <script src="questions-extra.js?v=26"></script>
+  <script src="game.js?v=26"></script>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-online.js?v=25"></script>
@@ -697,7 +697,8 @@
         let snapshot = null;
 
         if (type === "trivia") {
-          const cats = [...QUESTIONS].sort(() => Math.random() - 0.5).slice(0, Math.min(6, QUESTIONS.length));
+          // 6 فئات عشوائية، ولكل فئة لوحة من 6 أسئلة (2×200 + 2×400 + 2×600) مختارة عشوائياً من 20 سؤالاً
+          const cats = buildBoardCategories(shuffleArray(QUESTIONS).slice(0, Math.min(6, QUESTIONS.length)));
           const helpIds = HELP_CARDS.map((c) => c.id);
           const mkHelp = () => [...helpIds].sort(() => Math.random() - 0.5).slice(0, 3).map((id) => ({ id, used: false }));
           snapshot = {
@@ -706,7 +707,7 @@
             blockedTeam: null, modal: null, gameOver: false, winnerText: null
           };
         } else if (type === "feud") {
-          const rounds = [...FEUD_QUESTIONS].sort(() => Math.random() - 0.5).slice(0, 5);
+          const rounds = shuffleArray(FEUD_QUESTIONS).slice(0, 5);
           const q = rounds[0];
           snapshot = {
             names, rounds, scores: { A: 0, B: 0 }, roundIndex: 0,
@@ -717,7 +718,7 @@
             bannerText: "", finalText: null
           };
         } else if (type === "leaderboard") {
-          const prompt = [...LEADERBOARD_PROMPTS].sort(() => Math.random() - 0.5)[0];
+          const prompt = shuffleArray(LEADERBOARD_PROMPTS)[0];
           snapshot = {
             promptObj: prompt, names, scores: { A: 0, B: 0 },
             guessesLeft: { A: 5, B: 5 }, current: "A",
