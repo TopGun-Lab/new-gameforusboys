@@ -18,41 +18,37 @@
       <button id="global-home-btn" class="secondary hidden" onclick="goToHub()">القائمة الرئيسية</button>
     </header>
 
-    <!-- ==================== 0. GAME HUB ==================== -->
-    <section id="hub-screen" class="hub-screen">
-      <!-- ===== Online Room Bar ===== -->
-      <section id="online-bar" class="panel" style="margin-bottom: 18px;">
-        <div class="section-head" style="margin-bottom: 10px;">
-          <div>
-            <h2 style="font-size: 18px; margin: 0;">اللعب أونلاين</h2>
-            <p class="muted" style="margin: 4px 0 0;">أنشئ غرفة وشارك الكود أو الرابط مع أصدقائك.</p>
-          </div>
-          <span class="badge" id="online-status-badge">غير متصل</span>
-        </div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-online.js"></script>
+<script src="questions.js"></script>
+<script src="game.js"></script>
+<script>
+  // Online bar buttons
+  document.getElementById("online-create-btn").onclick = async () => {
+    const name = document.getElementById("online-name-input").value.trim();
+    SupabaseOnline.saveName(name);
+    const room = await SupabaseOnline.createRoom({ name });
+    window.SupabaseRoom = room;
+    document.getElementById("online-room-code").textContent = room.room;
+    document.getElementById("online-room-info").classList.remove("hidden");
+    document.getElementById("online-status-badge").textContent = "متصل";
+  };
 
-        <div class="two-col" style="margin: 10px 0;">
-          <label>
-            اسمك في الغرفة
-            <input id="online-name-input" type="text" value="لاعب" maxlength="20" />
-          </label>
-          <label>
-            كود الغرفة للانضمام
-            <input id="online-code-input" type="text" placeholder="ABC123" maxlength="10" />
-          </label>
-        </div>
-
-        <div class="center-actions" style="margin-top: 10px; justify-content: flex-start;">
-          <button id="online-create-btn" class="primary">إنشاء غرفة جديدة</button>
-          <button id="online-join-btn" class="secondary">انضمام بالكود</button>
-          <button id="online-copy-btn" class="secondary hidden">نسخ رابط الغرفة</button>
-          <button id="online-leave-btn" class="secondary hidden">مغادرة الغرفة</button>
-        </div>
-
-        <div id="online-room-info" class="hidden" style="margin-top: 12px; padding: 10px 14px; background: var(--screen-bg); border-radius: 12px; border: 1px solid var(--border);">
-          <div>كود الغرفة: <strong id="online-room-code">—</strong></div>
-          <div style="margin-top: 6px;">اللاعبون: <strong id="online-players-list">—</strong></div>
-        </div>
-      </section>
+  document.getElementById("online-join-btn").onclick = async () => {
+    const code = document.getElementById("online-code-input").value.trim();
+    const name = document.getElementById("online-name-input").value.trim();
+    SupabaseOnline.saveName(name);
+    try {
+      const room = await SupabaseOnline.joinRoom({ code, name });
+      window.SupabaseRoom = room;
+      document.getElementById("online-room-code").textContent = room.room;
+      document.getElementById("online-room-info").classList.remove("hidden");
+      document.getElementById("online-status-badge").textContent = "متصل";
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+</script>
 
       <div class="hub-intro">
         <h2>اختر اللعبة</h2>
@@ -623,7 +619,7 @@
       </div>
     </section>
   </div>
-
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="questions.js?v=9"></script>
   <script src="questions-extra.js?v=9"></script>
   <script>
