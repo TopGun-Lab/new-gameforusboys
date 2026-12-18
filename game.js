@@ -30,6 +30,77 @@ function clearProgressStorage() {
   Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
 }
 
+// ===== Trivia board builder =====
+// كل فئة قد تحتوي على عدد كبير من الأسئلة (20 مثلاً)، لكن اللوحة تعرض 6 فقط:
+// سؤالان من كل مستوى نقاط (200 / 400 / 600). نفضّل الأسئلة التي لم تُلعب من قبل،
+// وعندما تُستهلك أسئلة مستوى ما نعيد تدويرها تلقائياً، فتبقى الفئة متاحة دائماً.
+const BOARD_PER_TIER = 2;
+
+function triviaKey(cat, q) {
+  return `${cat.id}::${q.q}`;
+}
+
+function buildBoardCategories(selectedCats) {
+  const saved = loadSet(STORAGE_KEYS.triviaUsed);
+  let changed = false;
+
+  const boards = selectedCats.map((cat) => {
+    const byTier = new Map();
+    cat.questions.forEach((q) => {
+      if (!byTier.has(q.value)) byTier.set(q.value, []);
+      byTier.get(q.value).push(q);
+    });
+
+    const picked = [];
+    [...byTier.keys()]
+      .sort((a, b) => a - b)
+      .forEach((value) => {
+        const pool = byTier.get(value);
+        const need = Math.min(BOARD_PER_TIER, pool.length);
+        let fresh = pool.filter((q) => !saved.has(triviaKey(cat, q)));
+        if (fresh.length < need) {
+          pool.forEach((q) => saved.delete(triviaKey(cat, q)));
+          changed = true;
+          fresh = pool;
+        }
+        picked.push(...shuffleArray(fresh).slice(0, need));
+      });
+
+    return { ...cat, questions: picked };
+  });
+
+  if (changed) saveSet(STORAGE_KEYS.triviaUsed, saved);
+  return boards;
+}
+
+// ===== Leaderboard topic helpers =====
+const LB_RANDOM_VALUE = "__random";
+
+function pickRandomLbPrompt() {
+  const used = loadSet(STORAGE_KEYS.lbUsedPrompts);
+  let pool = LEADERBOARD_PROMPTS.filter((p) => !used.has(p.id));
+  if (pool.length === 0) {
+    used.clear();
+    saveSet(STORAGE_KEYS.lbUsedPrompts, used);
+    pool = LEADERBOARD_PROMPTS;
+  }
+  return shuffleArray(pool)[0] || LEADERBOARD_PROMPTS[0];
+}
+
+function markLbPromptUsed(id) {
+  const used = loadSet(STORAGE_KEYS.lbUsedPrompts);
+  used.add(id);
+  saveSet(STORAGE_KEYS.lbUsedPrompts, used);
+}
+
+function resolveLbPrompt(topicId) {
+  if (topicId && topicId !== LB_RANDOM_VALUE) {
+    const chosen = LEADERBOARD_PROMPTS.find((p) => p.id === topicId);
+    if (chosen) return chosen;
+  }
+  return pickRandomLbPrompt();
+}
+
 // ===== Trivia State =====
 const state = {
   teamA: { name: "الفريق أ", score: 0, help: [] },
@@ -201,24 +272,27 @@ function openImpostorFlow() {
 function populateLbTopics() {
   const select = $("lb-topic-select");
   if (!select) return;
-  select.innerHTML = "";
   if (typeof LEADERBOARD_PROMPTS === "undefined") return;
 
+  const previous = select.value;
+  select.innerHTML = "";
+
+  const randomOpt = document.createElement("option");
+  randomOpt.value = LB_RANDOM_VALUE;
+  randomOpt.textContent = "🎲 عشوائي (موضوع جديد)";
+  select.appendChild(randomOpt);
+
+  // كل المواضيع تبقى متاحة دائماً؛ نضع علامة ✓ على ما تم لعبه سابقاً فقط
   const usedPrompts = loadSet(STORAGE_KEYS.lbUsedPrompts);
-  let pool = LEADERBOARD_PROMPTS.filter((p) => !usedPrompts.has(p.id));
-
-  if (pool.length === 0) {
-    usedPrompts.clear();
-    saveSet(STORAGE_KEYS.lbUsedPrompts, usedPrompts);
-    pool = LEADERBOARD_PROMPTS;
-  }
-
-  pool.forEach((p) => {
+  LEADERBOARD_PROMPTS.forEach((p) => {
     const opt = document.createElement("option");
     opt.value = p.id;
-    opt.textContent = p.title;
+    opt.textContent = (usedPrompts.has(p.id) ? "✓ " : "") + p.title;
     select.appendChild(opt);
   });
+
+  const stillThere = [...select.options].some((o) => o.value === previous);
+  select.value = stillThere ? previous : LB_RANDOM_VALUE;
 }
 
 function startLeaderboardGame() {
@@ -229,23 +303,9 @@ function startLeaderboardGame() {
   const turns = parseInt($("lb-turns-select").value, 10) || 5;
   const topicId = $("lb-topic-select").value;
 
-  const usedPrompts = loadSet(STORAGE_KEYS.lbUsedPrompts);
-  let chosenPrompt = LEADERBOARD_PROMPTS.find((p) => p.id === topicId);
-  let lbPool = LEADERBOARD_PROMPTS.filter((p) => !usedPrompts.has(p.id));
-
-  if (lbPool.length === 0) {
-    usedPrompts.clear();
-    saveSet(STORAGE_KEYS.lbUsedPrompts, usedPrompts);
-    lbPool = LEADERBOARD_PROMPTS;
-  }
-
-  if (!chosenPrompt || usedPrompts.has(chosenPrompt.id)) {
-    chosenPrompt = shuffleArray(lbPool)[0] || LEADERBOARD_PROMPTS[0];
-  }
-
-  const prompt = chosenPrompt;
-  usedPrompts.add(prompt.id);
-  saveSet(STORAGE_KEYS.lbUsedPrompts, usedPrompts);
+  // الموضوع المختار يُلعب دائماً (حتى لو لُعب سابقاً)، والعشوائي يفضّل غير الملعوب
+  const prompt = resolveLbPrompt(topicId);
+  markLbPromptUsed(prompt.id);
 
   lbState.playerA = { name: nameA, score: 0, guessesLeft: turns };
   lbState.playerB = { name: nameB, score: 0, guessesLeft: turns };
@@ -849,25 +909,11 @@ function startGameFromLobby() {
   state.blockedTeam = null;
   state.teamA.help = state.lobbyHelpA.map((id) => ({ id, used: false }));
   state.teamB.help = state.lobbyHelpB.map((id) => ({ id, used: false }));
-  state.activeCategories = QUESTIONS.filter((c) => state.selectedCategoryIds.has(c.id));
+  // لوحة جديدة في كل لعبة: 6 أسئلة لكل فئة من بين الأسئلة المتاحة
+  state.activeCategories = buildBoardCategories(
+    QUESTIONS.filter((c) => state.selectedCategoryIds.has(c.id))
+  );
   state.used.clear();
-
-  const savedTrivia = loadSet(STORAGE_KEYS.triviaUsed);
-  let allUsed = true;
-  state.activeCategories.forEach((cat, catIndex) => {
-    cat.questions.forEach((q, qIndex) => {
-      if (savedTrivia.has(`${cat.id}::${q.q}`)) {
-        state.used.add(`${catIndex}-${qIndex}`);
-      } else {
-        allUsed = false;
-      }
-    });
-  });
-
-  if (allUsed) {
-    state.used.clear();
-    saveSet(STORAGE_KEYS.triviaUsed, new Set());
-  }
 
   showStep("game-screen");
   renderScores();

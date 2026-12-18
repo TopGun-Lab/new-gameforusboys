@@ -259,7 +259,9 @@
     state.blockedTeam = null;
     state.teamA.help = state.lobbyHelpA.map((id) => ({ id, used: false }));
     state.teamB.help = state.lobbyHelpB.map((id) => ({ id, used: false }));
-    state.activeCategories = QUESTIONS.filter((c) => state.selectedCategoryIds.has(c.id));
+    state.activeCategories = buildBoardCategories(
+      QUESTIONS.filter((c) => state.selectedCategoryIds.has(c.id))
+    );
     state.used.clear();
 
     const snap = buildTriviaSnapshotHost();
@@ -612,6 +614,13 @@
       }
 
       if (!snap.used.includes(key)) snap.used.push(key);
+      try {
+        // نسجّل السؤال كملعوب عند المضيف حتى لا يتكرر في الألعاب القادمة
+        const doneCat = snap.categories[snap.modal.catIdx];
+        const saved = loadSet(STORAGE_KEYS.triviaUsed);
+        saved.add(triviaKey(doneCat, q));
+        saveSet(STORAGE_KEYS.triviaUsed, saved);
+      } catch (e) {}
       snap.modal = null;
       snap.current = opp;
 
@@ -968,7 +977,8 @@
     const names = getNames(OG.state);
     const turns = parseInt(og("lb-turns-select").value, 10) || 5;
     const topicId = og("lb-topic-select").value;
-    const prompt = LEADERBOARD_PROMPTS.find((p) => p.id === topicId) || LEADERBOARD_PROMPTS[0];
+    const prompt = resolveLbPrompt(topicId);
+    markLbPromptUsed(prompt.id);
     OG.lbPrompt = prompt;
 
     const snap = {
