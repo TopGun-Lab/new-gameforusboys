@@ -5,6 +5,11 @@ const HELP_PER_TEAM = 3;
 const FEUD_ROUNDS_COUNT = 5;
 const LB_TURN_TIME = 30;
 
+const QUESTION_TIME_BY_VALUE = { 200: 25, 400: 35, 600: 45 };
+
+function questionTimeFor(points) {
+  return QUESTION_TIME_BY_VALUE[points] || TOTAL_TIME;
+}
 // ===== Persistent Progress Storage =====
 const STORAGE_KEYS = {
   feudUsed: "asbghm_feud_used_v1",
@@ -1030,20 +1035,29 @@ function openQuestion(catIndex, qIndex) {
   setHidden("reveal-btn", false);
   setHidden("correct-btn", true);
   setHidden("wrong-btn", true);
+  setHidden("steal-btn", true);
   setHidden("close-btn", false);
 
-  state.timeLeft = TOTAL_TIME;
+  state.timeLeft = questionTimeFor(question.value);
   updateTimerDisplay();
-  clearTimer();
+  startQuestionTimer();
 
+  function startQuestionTimer() {
+  clearTimer();
   state.timerId = setInterval(() => {
     state.timeLeft--;
     updateTimerDisplay();
     if (state.timeLeft <= 0) {
       clearTimer();
-      revealAnswer();
+      handleQuestionTimeout();
     }
   }, 1000);
+}
+
+function handleQuestionTimeout() {
+  // لا نكشف الإجابة تلقائياً — نترك المضيف يضغط "إظهار الإجابة" يدوياً
+  $("timer").textContent = "انتهى الوقت";
+}
 
   renderModalHelpButtons();
 
@@ -1105,9 +1119,12 @@ function useHelpCard(teamKey, item) {
   } else if (item.id === "hint") {
     setHidden("hint-box", false);
     addActiveBadge("💡 تلميح مفعّل");
-  } else if (item.id === "time") {
+    } else if (item.id === "time") {
     state.timeLeft += 20;
     updateTimerDisplay();
+    if (!state.timerId && $("answer-box").classList.contains("hidden")) {
+      startQuestionTimer();
+    }
     addActiveBadge("📞 +20 ثانية");
   } else if (item.id === "block") {
     const opponent = teamKey === "A" ? "B" : "A";
@@ -1166,6 +1183,7 @@ function revealAnswer() {
   setHidden("reveal-btn", true);
   setHidden("correct-btn", false);
   setHidden("wrong-btn", false);
+  setHidden("steal-btn", false);
   $("timer").textContent = state.timeLeft <= 0 ? "انتهى الوقت" : "—";
 }
 
@@ -1185,6 +1203,32 @@ function award(isCorrect) {
 
   state.used.add(key);
 
+  const savedTrivia = loadSet(STORAGE_KEYS.triviaUsed);
+  savedTrivia.add(`${state.active.category.id}::${state.active.question.q}`);
+  saveSet(STORAGE_KEYS.triviaUsed, savedTrivia);
+
+  state.currentPitActive = false;
+  state.currentMultiplier = 1;
+
+  closeQuestionModal();
+  renderBoard();
+  renderScores();
+
+  state.current = state.current === "A" ? "B" : "A";
+  renderScores();
+
+  if (state.used.size >= totalBoardQuestions()) showWinner();
+}
+function awardSteal() {
+  if (!state.active) return;
+
+  const { key, points } = state.active;
+  const stealer = state.current === "A" ? state.teamB : state.teamA;
+  const stealPoints = Math.round((points / 2) * state.currentMultiplier);
+
+  stealer.score += stealPoints;
+
+  state.used.add(key);
   const savedTrivia = loadSet(STORAGE_KEYS.triviaUsed);
   savedTrivia.add(`${state.active.category.id}::${state.active.question.q}`);
   saveSet(STORAGE_KEYS.triviaUsed, savedTrivia);
@@ -1592,9 +1636,14 @@ function init() {
     renderCategoryLibrary();
   });
 
+
+
+  on("reset-btn", "click", () => { });
+
   on("reveal-btn", "click", revealAnswer);
   on("correct-btn", "click", () => award(true));
   on("wrong-btn", "click", () => award(false));
+  on("steal-btn", "click", awardSteal);   // ← NEW
   on("close-btn", "click", closeQuestionModal);
 
   on("play-again-same-btn", "click", restartSameSetup);
