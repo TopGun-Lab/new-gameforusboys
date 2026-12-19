@@ -1,6 +1,6 @@
 (function () {
   const SUPABASE_URL = "https://sdxetscazkgqeizysbvt.supabase.co";      
-  const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNkeGV0c2NhemtncWVpenlzYnZ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1NTE3NjUsImV4cCI6MjExMzEyNzc2NX0.5dUv3GL76TP3S5cG9mPaKgN9Tv4wLX7uC2-ep51Q420";                    // your anon public key
+  const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNkeGV0c2NhemtncWVpenlzYnZ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1NTE3NjUsImV4cCI6MjExMzEyNzc2NX0.5dUv3GL76TP3S5cG9mPaKgN9Tv4wLX7uC2-ep51Q420";    
 
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -47,10 +47,11 @@
     window.history.replaceState(null, "", url.toString());
   }
 
-  function connectRoom({ room, name, onState, onAction, onPresence, onError }) {
+  function connectRoom({ room, name, hostId, onState, onAction, onPresence, onError }) {
     const roomCode = normalizeRoomCode(room);
     const playerId = getPlayerId();
     const playerName = name || getSavedName();
+    const resolvedHostId = hostId || playerId;
 
     const channel = sb.channel(`room:${roomCode}`, {
       config: {
@@ -85,6 +86,7 @@
 
     return {
       room: roomCode,
+      hostId: resolvedHostId,
       playerId,
       channel,
 
@@ -126,7 +128,15 @@
     if (error) throw new Error("فشل إنشاء الغرفة: " + error.message);
 
     setRoomInUrl(code);
-    return connectRoom({ room: code, name, onState, onAction, onPresence, onError });
+    return connectRoom({
+      room: code,
+      name,
+      hostId: playerId,
+      onState,
+      onAction,
+      onPresence,
+      onError
+    });
   }
 
   async function joinRoom({ code, name, onState, onAction, onPresence, onError }) {
@@ -143,7 +153,15 @@
     if (!data) throw new Error("الغرفة غير موجودة");
 
     setRoomInUrl(roomCode);
-    return connectRoom({ room: roomCode, name, onState, onAction, onPresence, onError });
+    return connectRoom({
+      room: roomCode,
+      name,
+      hostId: data.host_id,
+      onState,
+      onAction,
+      onPresence,
+      onError
+    });
   }
 
   window.SupabaseOnline = {

@@ -156,6 +156,10 @@ const impostorState = {
   players: [],
   pair: null,
   roleIndex: 0,
+  roundsTotal: 3,
+  currentRound: 1,
+  questionInRound: 1,
+  questionsPerRound: 4,
   askerIndex: 0,
   answererIndex: 1,
   promptIndex: 0,
@@ -1234,16 +1238,28 @@ function showWinner() {
 }
 
 // ===== Game 4: Impostor Logic =====
+function renderImpPlayerFields(names = null) {
+  const countEl = $("imp-player-count");
+  const container = $("imp-player-fields");
+  if (!countEl || !container) return;
+  const count = parseInt(countEl.value, 10) || 4;
+  container.innerHTML = "";
+  for (let i = 0; i < count; i++) {
+    const label = document.createElement("label");
+    label.innerHTML = `اسم اللاعب ${i + 1}<input type="text" class="imp-name-input" maxlength="20" value="${names && names[i] ? names[i] : "لاعب " + (i + 1)}" />`;
+    container.appendChild(label);
+  }
+}
+
+
 function startImpostorGame() {
   const count = parseInt($("imp-player-count").value, 10) || 4;
   let impCount = parseInt($("imp-impostor-count").value, 10) || 1;
   if (count < 5) impCount = 1;
   if (impCount >= count - 1) impCount = 1;
 
-  const rawNames = ($("imp-player-names").value || "")
-    .split(/[,،]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const inputs = document.querySelectorAll(".imp-name-input");
+  const rawNames = Array.from(inputs).map((inp) => inp.value.trim()).filter(Boolean);
 
   const players = [];
   for (let i = 0; i < count; i++) {
@@ -1270,11 +1286,18 @@ function startImpostorGame() {
     }
   });
 
+  const roundsTotal = parseInt($("imp-rounds-count")?.value, 10) || 3;
+  const n = players.length;
+
   impostorState.players = players;
   impostorState.pair = pair;
+  impostorState.roundsTotal = roundsTotal;
+  impostorState.currentRound = 1;
+  impostorState.questionInRound = 1;
+  impostorState.questionsPerRound = n;
   impostorState.roleIndex = 0;
   impostorState.askerIndex = 0;
-  impostorState.answererIndex = 1 % count;
+  impostorState.answererIndex = 1 % n;
   impostorState.promptIndex = 0;
   impostorState.votes = {};
   impostorState.votingIndex = 0;
@@ -1285,7 +1308,6 @@ function startImpostorGame() {
   setHidden("imp-roles", false);
   renderImpRoleStep();
 }
-
 function renderImpRoleStep() {
   const p = impostorState.players[impostorState.roleIndex];
   if (!p) return;
@@ -1314,10 +1336,51 @@ function hideAndNextImpRole() {
   }
 }
 
+
 function startImpDiscussion() {
+  const n = impostorState.players.length || 1;
+  impostorState.currentRound = 1;
+  impostorState.questionInRound = 1;
+  impostorState.questionsPerRound = n;
+  impostorState.askerIndex = 0;
+  impostorState.answererIndex = 1 % n;
   impostorState.promptIndex = Math.floor(Math.random() * IMPOSTOR_PROMPTS.length);
   $("imp-suggested-question").textContent = IMPOSTOR_PROMPTS[impostorState.promptIndex];
-  $("imp-round-label").textContent = "السؤال 1";
+  updateImpRoundLabel();
+  const nextTurnBtn = $("imp-next-turn-btn");
+  if (nextTurnBtn) nextTurnBtn.disabled = false;
+  renderImpTable();
+}
+function updateImpRoundLabel() {
+  const el = $("imp-round-label");
+  if (!el) return;
+  el.textContent = `الجولة ${impostorState.currentRound} من ${impostorState.roundsTotal} • السؤال ${impostorState.questionInRound} من ${impostorState.questionsPerRound}`;
+}
+
+function nextImpTurn() {
+  const n = impostorState.players.length || 1;
+
+  if (impostorState.questionInRound < impostorState.questionsPerRound) {
+    impostorState.questionInRound++;
+  } else if (impostorState.currentRound < impostorState.roundsTotal) {
+    impostorState.currentRound++;
+    impostorState.questionInRound = 1;
+  } else {
+    $("imp-suggested-question").textContent = "انتهت كل الجولات! يمكنكم الآن التصويت.";
+    const nextTurnBtn = $("imp-next-turn-btn");
+    if (nextTurnBtn) nextTurnBtn.disabled = true;
+    return;
+  }
+
+  impostorState.askerIndex = impostorState.questionInRound - 1;
+  let target =
+    (impostorState.askerIndex + 1 + (impostorState.currentRound - 1)) % n;
+  if (target === impostorState.askerIndex) {
+    target = (target + 1) % n;
+  }
+  impostorState.answererIndex = target;
+
+  updateImpRoundLabel();
   renderImpTable();
 }
 
@@ -1366,18 +1429,6 @@ function nextImpPrompt() {
   $("imp-suggested-question").textContent = IMPOSTOR_PROMPTS[impostorState.promptIndex];
 }
 
-function nextImpTurn() {
-  const n = impostorState.players.length;
-  impostorState.answererIndex = (impostorState.askerIndex + 1) % n;
-  impostorState.askerIndex = impostorState.answererIndex;
-  impostorState.answererIndex = (impostorState.askerIndex + 1) % n;
-
-  const qNum = $("imp-round-label");
-  const currentNum = parseInt((qNum.textContent || "").replace(/\D/g, ""), 10) || 1;
-  qNum.textContent = `السؤال ${currentNum + 1}`;
-
-  renderImpTable();
-}
 
 function goToImpVoting() {
   setHidden("imp-discussion", true);
@@ -1586,6 +1637,8 @@ function init() {
     populateLbTopics();
   });
 
+  on("imp-player-count", "change", () => renderImpPlayerFields());
+  renderImpPlayerFields();
   on("imp-start-btn", "click", startImpostorGame);
   on("imp-reveal-card-btn", "click", revealImpRoleCard);
   on("imp-hide-card-btn", "click", hideAndNextImpRole);

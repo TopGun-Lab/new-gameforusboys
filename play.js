@@ -12,7 +12,14 @@
   let uiTimer = null;
   let hostResendTimer = null;
 
-  const shuffle = (a) => [...a].sort(() => Math.random() - 0.5);
+  const shuffle = (a) => {
+    const arr = [...a];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  };
   const setHidden = (id, h) => { const el = og(id); if (el) el.classList.toggle("hidden", h); };
   const getHelpMeta = (id) => HELP_CARDS.find((h) => h.id === id);
 
@@ -35,10 +42,9 @@
         if (p && p.playerId) list.push({ id: p.playerId, name: p.name || "لاعب", joinedAt: p.joinedAt || 0 });
       });
     });
-    // deduplicate by playerId and sort by joinedAt
     const map = new Map();
     list.forEach((p) => {
-      if (!map.has(p.id) || (p.joinedAt < map.get(p.id).joinedAt)) map.set(p.id, p);
+      if (!map.has(p.id) || p.joinedAt < map.get(p.id).joinedAt) map.set(p.id, p);
     });
     return [...map.values()].sort((a, b) => a.joinedAt - b.joinedAt);
   }
@@ -55,6 +61,7 @@
   }
 
   function teamOf(pid) {
+    if (pid === "system") return null;
     const hostId = gameState && gameState.hostId;
     const ordered = orderedPlayers();
     let sorted = ordered;
@@ -153,7 +160,6 @@
         playersList = flattenPresence(presenceState);
         setBadge("play-players-badge", "اللاعبون: " + (playersList.map((p) => p.name).join("، ") || "—"));
 
-        // If host: load saved snapshot if not loaded yet and broadcast to all
         if (!isHost && gameState && gameState.hostId === myId) {
           isHost = true;
           setBadge("play-role-badge", "أنت المضيف");
@@ -161,12 +167,10 @@
 
         const initial = getHostInitialState();
         if (initial && !gameState) {
-          // Check if I am host by comparing with initial.hostId
           if (initial.hostId === myId) {
             isHost = true;
             gameState = { ...initial, players: playersList };
             setBadge("play-role-badge", "أنت المضيف");
-            // broadcast a few times so guests joining at the same time receive it
             roomApi.broadcastState(gameState);
             clearInterval(hostResendTimer);
             let tries = 0;
@@ -180,11 +184,7 @@
         }
 
         if (isHost && gameState) {
-          // update players list in trivia/feud/impostor when someone joins
           gameState.players = playersList;
-          if (gameState.gameType === "impostor" && gameState.game.phase === "roles") {
-            // ensure newly joined players get roles if needed
-          }
         }
       },
       onError: (msg) => {
@@ -369,7 +369,16 @@
     const upd = () => {
       const cur = gameState && gameState.game && gameState.game.modal;
       if (!cur) return;
-      timerEl.textContent = cur.revealed ? "—" : Math.max(0, Math.ceil((cur.deadline - Date.now()) / 1000));
+      if (cur.revealed) {
+        timerEl.textContent = "—";
+        return;
+      }
+      const left = Math.max(0, Math.ceil((cur.deadline - Date.now()) / 1000));
+      timerEl.textContent = left;
+      if (isHost && Date.now() >= cur.deadline) {
+        applyHostAction("trivia_reveal", {}, "system");
+        syncState();
+      }
     };
     upd();
     uiTimer = setInterval(upd, 500);
@@ -378,6 +387,7 @@
   function applyTrivia(action, payload, actorId) {
     const g = gameState.game;
     const team = teamOf(actorId);
+    const isSys = actorId === "system";
 
     if (action === "trivia_pick") {
       if (g.modal || team !== g.current) return;
@@ -409,7 +419,7 @@
     if (!m) return;
 
     if (action === "trivia_reveal") {
-      if (team === g.current) m.revealed = true;
+      if (isSys || team === g.current) m.revealed = true;
       return;
     }
     if (action === "trivia_close") {
@@ -686,7 +696,12 @@
         if (tEl) tEl.textContent = "—";
         return;
       }
-      if (tEl) tEl.textContent = Math.max(0, Math.ceil((cur.turnDeadline - Date.now()) / 1000));
+      const left = Math.max(0, Math.ceil((cur.turnDeadline - Date.now()) / 1000));
+      if (tEl) tEl.textContent = left;
+      if (isHost && Date.now() >= cur.turnDeadline) {
+        applyHostAction("timeout", {}, "system");
+        syncState();
+      }
     };
     upd();
     uiTimer = setInterval(upd, 500);
@@ -798,6 +813,12 @@
       const qs = g.promptSuggestions || [];
       const asker = g.players[g.askerIndex];
       const ansr = g.players[g.answererIndex];
+      const qInRound = g.questionInRound || 1;
+      const qPerRound = g.questionsPerRound || g.players.length;
+      const curRound = g.currentRound || 1;
+      const totalRounds = g.roundsTotal || 3;
+      const isLastQ = qInRound >= qPerRound && curRound >= totalRounds;
+
       root.innerHTML = `
         <div class="panel" style="max-width:920px;margin:0 auto;">
           <div class="imp-stepper">
@@ -811,7 +832,7 @@
             <div class="imp-table-stage">
               <div class="imp-table-ring" id="ring"></div>
               <div class="imp-table-center">
-                <span class="imp-round-label">السؤال ${g.roundNum}</span>
+                <span class="imp-round-label">الجولة ${curRound} من ${totalRounds} • السؤال ${qInRound} من ${qPerRound}</span>
                 <div class="imp-turn-duel">
                   <span class="imp-asker-name">${asker ? asker.name : "—"}</span>
                   <span class="imp-duel-label">يسأل ←</span>
@@ -826,7 +847,10 @@
               </div>
               ${isHost ? `<button id="imp-newq" class="secondary">سؤال ثاني</button>` : ""}
             </div>
-            ${isHost ? `<div class="center-actions"><button id="imp-nt" class="secondary">الدور التالي</button><button id="imp-vote" class="primary big">انتقل إلى التصويت</button></div>` : `<p class="muted" style="text-align:center;margin-top:12px;">بانتظار المضيف لبدء التصويت...</p>`}
+            ${isHost ? `<div class="center-actions">
+              <button id="imp-nt" class="secondary" ${isLastQ ? "disabled" : ""}>${isLastQ ? "انتهت الجولات" : "السؤال التالي"}</button>
+              <button id="imp-vote" class="primary big">انتقل إلى التصويت</button>
+            </div>` : `<p class="muted" style="text-align:center;margin-top:12px;">بانتظار المضيف...</p>`}
           </div>
         </div>
       `;
@@ -946,14 +970,19 @@
             const isImp = impSet.has(p.id);
             roles[p.id] = { word: isImp ? pair.impostor : pair.civilian, isImpostor: isImp };
           });
+          const N = players.length;
           gameState.game = {
             phase: "roles",
             players,
             pair,
             roles,
             ready: [],
+            roundsTotal: g.roundsTotal || 3,
+            currentRound: 1,
+            questionInRound: 1,
+            questionsPerRound: N,
             askerIndex: 0,
-            answererIndex: 1 % players.length,
+            answererIndex: 1 % N,
             roundNum: 1,
             promptIndex: 0,
             promptSuggestions: IMPOSTOR_PROMPTS,
@@ -970,32 +999,58 @@
 
   function applyImp(action, payload, actorId) {
     const g = gameState.game;
+    if (!g) return;
+
     if (action === "imp_ready") {
       if (g.phase !== "roles") return;
       if (!g.ready.includes(actorId)) g.ready.push(actorId);
       if (g.ready.length >= g.players.length) {
+        const n = g.players.length;
         g.phase = "discussion";
+        g.currentRound = 1;
+        g.questionInRound = 1;
+        g.questionsPerRound = n;
         g.askerIndex = 0;
-        g.answererIndex = 1 % g.players.length;
+        g.answererIndex = 1 % n;
         g.roundNum = 1;
         g.promptIndex = 0;
       }
       return;
     }
+
     if (action === "imp_next_prompt") {
       if (g.phase !== "discussion") return;
-      g.promptIndex = (g.promptIndex + 1) % g.promptSuggestions.length;
+      g.promptIndex = (g.promptIndex + 1) % (g.promptSuggestions || []).length;
       return;
     }
+
     if (action === "imp_next_turn") {
       if (g.phase !== "discussion") return;
-      const n = g.players.length;
-      g.answererIndex = (g.askerIndex + 1) % n;
-      g.askerIndex = g.answererIndex;
-      g.answererIndex = (g.askerIndex + 1) % n;
-      g.roundNum++;
+      const n = g.players.length || 1;
+      const qInRound = g.questionInRound || 1;
+      const qPerRound = g.questionsPerRound || n;
+      const curRound = g.currentRound || 1;
+      const totalRounds = g.roundsTotal || 3;
+
+      if (qInRound < qPerRound) {
+        g.questionInRound = qInRound + 1;
+      } else if (curRound < totalRounds) {
+        g.currentRound = curRound + 1;
+        g.questionInRound = 1;
+      } else {
+        return;
+      }
+
+      g.askerIndex = g.questionInRound - 1;
+      let target = (g.askerIndex + 1 + (g.currentRound - 1)) % n;
+      if (target === g.askerIndex) {
+        target = (target + 1) % n;
+      }
+      g.answererIndex = target;
+      g.roundNum = (g.currentRound - 1) * n + g.questionInRound;
       return;
     }
+
     if (action === "imp_go_vote") {
       if (g.phase === "discussion") {
         g.phase = "voting";
@@ -1003,27 +1058,39 @@
       }
       return;
     }
+
     if (action === "imp_vote") {
       if (g.phase !== "voting" || g.votes[actorId]) return;
       const sid = payload.suspectId;
       if (!sid || sid === actorId || !g.players.some((p) => p.id === sid)) return;
       g.votes[actorId] = sid;
+
       if (Object.keys(g.votes).length >= g.players.length) {
         const counts = {};
-        Object.values(g.votes).forEach((id) => (counts[id] = (counts[id] || 0) + 1));
+        Object.values(g.votes).forEach((id) => {
+          counts[id] = (counts[id] || 0) + 1;
+        });
         let max = -1;
         let top = [];
         Object.entries(counts).forEach(([id, c]) => {
-          if (c > max) { max = c; top = [id]; }
-          else if (c === max) top.push(id);
+          if (c > max) {
+            max = c;
+            top = [id];
+          } else if (c === max) {
+            top.push(id);
+          }
         });
-        const sus = top[Math.floor(Math.random() * top.length)];
-        g.suspectId = sus;
-        if (g.roles[sus]?.isImpostor) g.phase = "guess";
-        else finalizeImp(false);
+        const suspect = top[Math.floor(Math.random() * top.length)];
+        g.suspectId = suspect;
+        if (g.roles[suspect] && g.roles[suspect].isImpostor) {
+          g.phase = "guess";
+        } else {
+          finalizeImp(false);
+        }
       }
       return;
     }
+
     if (action === "imp_guess") {
       if (g.phase !== "guess" || actorId !== g.suspectId) return;
       const raw = payload.skip ? "" : String(payload.text || "").trim();
@@ -1042,8 +1109,8 @@
     const g = gameState.game;
     const sid = g.suspectId;
     const sus = g.players.find((p) => p.id === sid);
-    const imps = g.players.filter((p) => g.roles[p.id]?.isImpostor);
-    const susIsImp = !!g.roles[sid]?.isImpostor;
+    const imps = g.players.filter((p) => g.roles[p.id] && g.roles[p.id].isImpostor);
+    const susIsImp = !!(g.roles[sid] && g.roles[sid].isImpostor);
     g.result = {
       civiliansWin: susIsImp && !ok,
       suspectId: sid,

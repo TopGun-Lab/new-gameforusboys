@@ -476,10 +476,19 @@
           </label>
         </div>
 
-        <label style="margin-bottom: 14px;">
-          أسماء اللاعبين (افصل بينهم بفاصلة)
-          <input id="imp-player-names" type="text" value="تركي, 3wafy, TopGun, سلمان" maxlength="160" />
+            <div class="two-col" style="margin-bottom: 14px;">
+        <label>
+                  عدد الجولات
+     <select id="imp-rounds-count">
+        <option value="2">جولتان</option>
+        <option value="3" selected>3 جولات</option>
+       <option value="4">4 جولات</option>
+       <option value="5">5 جولات</option>
+      </select>
         </label>
+            </div>
+
+<div id="imp-player-fields" class="two-col"></div>
 
         <div class="center-actions">
           <button class="secondary" onclick="goToHub()">رجوع للرئيسية</button>
@@ -537,10 +546,10 @@
             <div class="imp-table-ring" id="imp-table-ring"></div>
             <div class="imp-table-center">
               <span class="imp-round-label" id="imp-round-label">السؤال 1</span>
-              <div class="imp-turn-duel">
-                <span class="imp-asker-name" id="imp-asker-display">3wafy</span>
+               <div class="imp-turn-duel">
+                <span class="imp-asker-name" id="imp-asker-display">—</span>
                 <span class="imp-duel-label">يسأل ←</span>
-                <span class="imp-answerer-name" id="imp-answerer-display">تركي</span>
+                <span class="imp-answerer-name" id="imp-answerer-display">—</span>
               </div>
               <span class="imp-host-hint">المضيف يحرّك الأدوار</span>
             </div>
@@ -629,7 +638,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-online.js?v=25"></script>
 
-  <script>
+    <script>
     (function () {
       const og = (id) => document.getElementById(id);
       const onPlayPage = () => window.location.pathname.includes("play.html");
@@ -646,6 +655,12 @@
           if (!map.has(p.id) || p.joinedAt < map.get(p.id).joinedAt) map.set(p.id, p);
         });
         return [...map.values()].sort((a, b) => a.joinedAt - b.joinedAt);
+      }
+
+      function getHostId(room) {
+        if (room && room.hostId) return room.hostId;
+        const ordered = orderedPlayers(room?.channel?.presenceState?.());
+        return ordered[0]?.id || null;
       }
 
       function updatePlayersUI(room, presenceState) {
@@ -666,7 +681,6 @@
         window.SupabaseOnline.currentRoom = room;
         og("online-status-badge").textContent = "متصل — في الانتظار";
 
-        // Guest receives host's start game broadcast -> redirects to play.html
         room.channel.on("broadcast", { event: "state" }, (payload) => {
           const s = payload.payload;
           if (!s) return;
@@ -676,16 +690,34 @@
         });
       }
 
+      function startOnlineGameWithSnapshot(type, snapshot) {
+        const room = window.SupabaseRoom;
+        if (!room) return;
+        const myId = SupabaseOnline.getPlayerId();
+        const fullState = {
+          phase: "playing",
+          code: room.room,
+          hostId: myId,
+          gameType: type,
+          game: snapshot
+        };
+        localStorage.setItem("asbghm_online_start", JSON.stringify({
+          room: room.room, gameType: type, snapshot: fullState
+        }));
+        room.broadcastState(fullState);
+        window.location.href = `play.html?room=${encodeURIComponent(room.room)}&game=${encodeURIComponent(type)}`;
+      }
+
       async function startOnlineGame(type) {
         const room = window.SupabaseRoom;
         if (!room) return false;
-        const myId = window.SupabaseOnline.getPlayerId();
-
+        const myId = SupabaseOnline.getPlayerId();
         const presenceState = room.channel.presenceState();
         const ordered = orderedPlayers(presenceState);
+        const hostId = getHostId(room);
 
-        if (!ordered.length || ordered[0].id !== myId) {
-          alert("المضيف (أول من دخل الغرفة) هو من يبدأ اللعبة");
+        if (!hostId || hostId !== myId) {
+          alert("المضيف هو من يبدأ اللعبة");
           return true;
         }
 
@@ -696,17 +728,7 @@
 
         let snapshot = null;
 
-        if (type === "trivia") {
-          // 6 فئات عشوائية، ولكل فئة لوحة من 6 أسئلة (2×200 + 2×400 + 2×600) مختارة عشوائياً من 20 سؤالاً
-          const cats = buildBoardCategories(shuffleArray(QUESTIONS).slice(0, Math.min(6, QUESTIONS.length)));
-          const helpIds = HELP_CARDS.map((c) => c.id);
-          const mkHelp = () => [...helpIds].sort(() => Math.random() - 0.5).slice(0, 3).map((id) => ({ id, used: false }));
-          snapshot = {
-            categories: cats, used: [], scores: { A: 0, B: 0 }, names,
-            current: "A", help: { A: mkHelp(), B: mkHelp() },
-            blockedTeam: null, modal: null, gameOver: false, winnerText: null
-          };
-        } else if (type === "feud") {
+        if (type === "feud") {
           const rounds = shuffleArray(FEUD_QUESTIONS).slice(0, 5);
           const q = rounds[0];
           snapshot = {
@@ -726,44 +748,11 @@
             lastPointsText: "آخر نقاط: —",
             turnDeadline: Date.now() + 30000, gameOver: false, resultText: null
           };
-        } else if (type === "impostor") {
-          if (ordered.length < 3) {
-            alert("لعبة الجاسوس تحتاج 3 لاعبين على الأقل — شارك الكود مع أصدقائك أولاً");
-            return true;
-          }
-          const pair = [...IMPOSTOR_PAIRS].sort(() => Math.random() - 0.5)[0];
-          const impSet = new Set([...ordered.map((p) => p.id)].sort(() => Math.random() - 0.5).slice(0, 1));
-          const roles = {};
-          ordered.forEach((p) => {
-            const isImp = impSet.has(p.id);
-            roles[p.id] = { word: isImp ? pair.impostor : pair.civilian, isImpostor: isImp };
-          });
-          const avatars = ["🧑‍🌾", "🧑‍💻", "🧑‍🚀", "🧑‍🎨", "🕵️", "🧙", "🥷", "👩‍🔬"];
-          snapshot = {
-            phase: "roles",
-            players: ordered.map((p, i) => ({ id: p.id, name: p.name, avatar: avatars[i % avatars.length] })),
-            playerIds: ordered.map((p) => p.id),
-            pair, roles, ready: [], askerIndex: 0, answererIndex: 1 % ordered.length,
-            roundNum: 1, promptIndex: 0, promptSuggestions: IMPOSTOR_PROMPTS,
-            votes: {}, suspectId: null, guessCorrect: false, result: null
-          };
         }
 
-        const fullState = {
-          phase: "playing",
-          code: room.room,
-          hostId: myId,
-          gameType: type,
-          game: snapshot
-        };
-
-        // Save host snapshot so play.html can load and re-broadcast reliably
-        localStorage.setItem("asbghm_online_start", JSON.stringify({
-          room: room.room, gameType: type, snapshot: fullState
-        }));
-
-        room.broadcastState(fullState);
-        window.location.href = `play.html?room=${encodeURIComponent(room.room)}&game=${encodeURIComponent(type)}`;
+        if (snapshot) {
+          startOnlineGameWithSnapshot(type, snapshot);
+        }
         return true;
       }
 
@@ -823,30 +812,178 @@
           og("online-status-badge").textContent = "غير متصل";
         });
 
-        // Override Play buttons when in online room
+        // Save originals
         const origTrivia = window.openTriviaFlow;
         const origFeud = window.openFeudFlow;
         const origLb = window.openLeaderboardFlow;
         const origImp = window.openImpostorFlow;
+        const origStartGameFromLobby = window.startGameFromLobby;
+        const origStartImpostorGame = window.startImpostorGame;
 
+        // Online Trivia: host goes through category + help selection
         window.openTriviaFlow = () => {
-          if (window.SupabaseRoom && !onPlayPage()) { startOnlineGame("trivia"); return; }
+          if (window.SupabaseRoom && !onPlayPage()) {
+            const myId = SupabaseOnline.getPlayerId();
+            if (getHostId(window.SupabaseRoom) !== myId) {
+              alert("المضيف هو من يختار الفئات ويبدأ اللعبة");
+              return;
+            }
+            const ordered = orderedPlayers(window.SupabaseRoom.channel.presenceState());
+            const aInput = og("team-a-input");
+            const bInput = og("team-b-input");
+            if (aInput) aInput.value = ordered[0]?.name || "اللاعب الأول";
+            if (bInput) bInput.value = ordered[1]?.name || "اللاعب الثاني";
+            window.onlineTriviaSetup = true;
+
+            document.querySelectorAll(".app > section").forEach((sec) => sec.classList.add("hidden"));
+            og("hub-screen")?.classList.add("hidden");
+            og("global-home-btn")?.classList.remove("hidden");
+            og("step-categories")?.classList.remove("hidden");
+            renderCategoryLibrary();
+            return;
+          }
           return origTrivia && origTrivia();
         };
+
+        // Online Trivia start from lobby uses chosen cats + chosen help
+        window.startGameFromLobby = () => {
+          if (window.SupabaseRoom && window.onlineTriviaSetup) {
+            if (state.lobbyHelpA.length !== 3 || state.lobbyHelpB.length !== 3) {
+              alert("تأكد من اختيار 3 وسائل مساعدة لكل فريق.");
+              return;
+            }
+            const ordered = orderedPlayers(window.SupabaseRoom.channel.presenceState());
+            const names = {
+              A: ordered[0]?.name || og("team-a-input")?.value.trim() || "اللاعب الأول",
+              B: ordered[1]?.name || og("team-b-input")?.value.trim() || "اللاعب الثاني"
+            };
+            const selectedCats = QUESTIONS.filter((c) => state.selectedCategoryIds.has(c.id));
+            const boardCats = buildBoardCategories(selectedCats);
+            const helpA = state.lobbyHelpA.map((id) => ({ id, used: false }));
+            const helpB = state.lobbyHelpB.map((id) => ({ id, used: false }));
+            const snapshot = {
+              categories: boardCats,
+              used: [],
+              scores: { A: 0, B: 0 },
+              names,
+              current: "A",
+              help: { A: helpA, B: helpB },
+              blockedTeam: null,
+              modal: null,
+              gameOver: false,
+              winnerText: null
+            };
+            window.onlineTriviaSetup = false;
+            startOnlineGameWithSnapshot("trivia", snapshot);
+            return;
+          }
+          return origStartGameFromLobby && origStartGameFromLobby();
+        };
+
         window.openFeudFlow = () => {
           if (window.SupabaseRoom && !onPlayPage()) { startOnlineGame("feud"); return; }
           return origFeud && origFeud();
         };
+
         window.openLeaderboardFlow = () => {
           if (window.SupabaseRoom && !onPlayPage()) { startOnlineGame("leaderboard"); return; }
           return origLb && origLb();
         };
+
+        // Online Impostor setup
         window.openImpostorFlow = () => {
-          if (window.SupabaseRoom && !onPlayPage()) { startOnlineGame("impostor"); return; }
+          if (window.SupabaseRoom && !onPlayPage()) {
+            const myId = SupabaseOnline.getPlayerId();
+            const presence = window.SupabaseRoom.channel.presenceState();
+            const ordered = orderedPlayers(presence);
+            if (getHostId(window.SupabaseRoom) !== myId) {
+              alert("المضيف هو من يبدأ لعبة الجاسوس");
+              return;
+            }
+            if (ordered.length < 3) {
+              alert("لعبة الجاسوس تحتاج 3 لاعبين على الأقل — شارك الكود مع أصدقائك أولاً");
+              return;
+            }
+            window.onlineImpostorSetup = true;
+
+            document.querySelectorAll(".app > section").forEach((sec) => sec.classList.add("hidden"));
+            og("hub-screen")?.classList.add("hidden");
+            og("global-home-btn")?.classList.remove("hidden");
+            og("impostor-screen")?.classList.remove("hidden");
+            og("imp-setup")?.classList.remove("hidden");
+            og("imp-roles")?.classList.add("hidden");
+
+            const countEl = og("imp-player-count");
+            countEl.value = String(Math.min(8, Math.max(3, ordered.length)));
+            countEl.disabled = true;
+
+            const fields = og("imp-player-fields");
+            fields.innerHTML = "";
+            ordered.slice(0, 8).forEach((p, i) => {
+              const label = document.createElement("label");
+              label.innerHTML = `اللاعب ${i + 1}<input type="text" class="imp-name-input" readonly value="${p.name}" />`;
+              fields.appendChild(label);
+            });
+            return;
+          }
           return origImp && origImp();
         };
 
-        // Auto-fill room code from URL
+        // Online Impostor start
+        window.startImpostorGame = () => {
+          if (window.SupabaseRoom && window.onlineImpostorSetup) {
+            const ordered = orderedPlayers(window.SupabaseRoom.channel.presenceState());
+            if (ordered.length < 3) {
+              alert("تحتاج 3 لاعبين على الأقل");
+              return;
+            }
+            const players = ordered.slice(0, 8);
+            const pair = shuffleArray(IMPOSTOR_PAIRS)[0];
+            let impCount = parseInt(og("imp-impostor-count")?.value, 10) || 1;
+            if (players.length < 5) impCount = 1;
+            if (impCount >= players.length - 1) impCount = 1;
+
+            const shuffledIds = shuffleArray(players.map((p) => p.id));
+            const impSet = new Set(shuffledIds.slice(0, impCount));
+            const roles = {};
+            players.forEach((p) => {
+              const isImp = impSet.has(p.id);
+              roles[p.id] = { word: isImp ? pair.impostor : pair.civilian, isImpostor: isImp };
+            });
+
+            const avatars = ["🧑‍🌾", "🧑‍💻", "🧑‍🚀", "🧑‍🎨", "🕵️", "🧙", "🥷", "👩‍🔬"];
+            const roundsTotal = parseInt(og("imp-rounds-count")?.value, 10) || 3;
+            const N = players.length;
+
+            const snapshot = {
+              phase: "roles",
+              players: players.map((p, i) => ({ id: p.id, name: p.name, avatar: avatars[i % avatars.length] })),
+              playerIds: players.map((p) => p.id),
+              pair,
+              roles,
+              ready: [],
+              roundsTotal,
+              currentRound: 1,
+              questionInRound: 1,
+              questionsPerRound: N,
+              askerIndex: 0,
+              answererIndex: 1 % N,
+              roundNum: 1,
+              promptIndex: 0,
+              promptSuggestions: IMPOSTOR_PROMPTS,
+              votes: {},
+              suspectId: null,
+              guessCorrect: false,
+              result: null
+            };
+
+            window.onlineImpostorSetup = false;
+            startOnlineGameWithSnapshot("impostor", snapshot);
+            return;
+          }
+          return origStartImpostorGame && origStartImpostorGame();
+        };
+
         const roomParam = SupabaseOnline.getRoomFromUrl();
         const codeInput = og("online-code-input");
         if (roomParam && codeInput) codeInput.value = roomParam;
