@@ -8,6 +8,7 @@
   /* --- Core palette --- */
   --grey: #2B2D31;
   --silver: #D9DADC;
+  --card-grey: #3A3C42;        /* modal + category cards */
   --accent: #FFC03C;
 
   /* --- Derived greys (surfaces) --- */
@@ -603,14 +604,14 @@ button.big { font-size: 17px; padding: 13px 26px; }
 }
 
 .category-card {
-  background: var(--silver);
-  color: var(--ink);
+  background: var(--card-grey);
+  color: var(--heading);
   border-radius: var(--radius);
   padding: 12px;
   box-shadow: 0 6px 0 rgba(0, 0, 0, 0.28), 0 12px 24px rgba(0, 0, 0, 0.25);
 }
 
-.category-card h3 { color: var(--ink); }
+.category-card h3 { color: var(--heading); }
 
 .category-head {
   display: flex;
@@ -619,7 +620,7 @@ button.big { font-size: 17px; padding: 13px 26px; }
   gap: 8px;
   margin-bottom: 12px;
   padding-bottom: 10px;
-  border-bottom: 2px solid rgba(43, 45, 49, 0.12);
+  border-bottom: 2px solid var(--line);
 }
 .category-head h3 { margin: 0; font-size: 17px; line-height: 1.25; font-weight: 700; }
 .cat-icon { font-size: 24px; line-height: 1; }
@@ -648,8 +649,8 @@ button.big { font-size: 17px; padding: 13px 26px; }
 }
 
 .q-btn:disabled {
-  background: rgba(43, 45, 49, 0.1);
-  color: rgba(43, 45, 49, 0.4);
+  background: rgba(217, 218, 220, 0.08);
+  color: rgba(217, 218, 220, 0.35);
   box-shadow: none;
   transform: none;
   opacity: 1;
@@ -657,7 +658,7 @@ button.big { font-size: 17px; padding: 13px 26px; }
 
 .footer-actions { margin-top: 18px; display: flex; justify-content: center; gap: 10px; }
 
-/* ===== Modal (silver card on dark scrim) ===== */
+/* ===== Modal (grey card on dark scrim) ===== */
 .modal {
   position: fixed;
   inset: 0;
@@ -678,20 +679,20 @@ button.big { font-size: 17px; padding: 13px 26px; }
   max-height: 92vh;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--silver);
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: var(--card-grey);
+  border: 1px solid var(--line-strong);
   border-top: 5px solid var(--accent);
   border-radius: 22px;
   padding: 22px 24px 24px;
   box-shadow: var(--shadow-lg);
-  color: var(--ink);
+  color: var(--heading);
   transition: transform var(--dur-modal) var(--ease-out), opacity var(--dur-modal) var(--ease-out);
-  scrollbar-color: rgba(43, 45, 49, 0.35) transparent;
+  scrollbar-color: rgba(217, 218, 220, 0.35) transparent;
 }
 
-.modal-card h2, .modal-card h3, .modal-card strong { color: var(--ink); }
+.modal-card h2, .modal-card h3, .modal-card strong { color: var(--heading); }
 
-.modal-top { display: flex; justify-content: space-between; color: var(--ink-dim); font-weight: 700; font-size: 15px; }
+.modal-top { display: flex; justify-content: space-between; color: var(--text-dim); font-weight: 700; font-size: 15px; }
 .modal-top #modal-value, .modal-top #m-val {
   background: var(--grey);
   color: var(--accent);
@@ -717,9 +718,9 @@ button.big { font-size: 17px; padding: 13px 26px; }
 .active-help-badges { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .active-badge {
-  background: rgba(43, 45, 49, 0.08);
-  border: 1px solid rgba(43, 45, 49, 0.3);
-  color: var(--ink);
+  background: rgba(217, 218, 220, 0.08);
+  border: 1px solid var(--line-strong);
+  color: var(--heading);
   padding: 4px 11px;
   border-radius: 999px;
   font-size: 13px;
@@ -733,7 +734,7 @@ button.big { font-size: 17px; padding: 13px 26px; }
   margin: 14px 0;
   text-align: center;
   font-weight: 700;
-  color: var(--ink);
+  color: var(--heading);
   text-wrap: balance;
 }
 
@@ -745,7 +746,7 @@ button.big { font-size: 17px; padding: 13px 26px; }
 .hint-box {
   background: rgba(255, 192, 60, 0.22);
   border-right: 4px solid var(--accent-press);
-  color: var(--ink);
+  color: var(--heading);
   padding: 10px 14px;
   border-radius: 10px;
   margin-bottom: 12px;
@@ -755,20 +756,20 @@ button.big { font-size: 17px; padding: 13px 26px; }
 }
 
 .choices-box {
-  background: rgba(43, 45, 49, 0.07);
-  border: 1px solid rgba(43, 45, 49, 0.14);
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 12px;
   margin: 12px 0;
 }
 
-.choices-label { margin: 0 0 10px; color: var(--ink-dim); font-weight: 700; font-size: 14px; text-align: center; }
+.choices-label { margin: 0 0 10px; color: var(--text-dim); font-weight: 700; font-size: 14px; text-align: center; }
 .choices-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 
 .choice-btn {
-  background: #F3F4F5;
-  color: var(--ink);
-  border: 2px solid rgba(43, 45, 49, 0.22);
+  background: var(--surface-3);
+  color: var(--heading);
+  border: 2px solid var(--line-strong);
   padding: 12px;
   border-radius: 10px;
   font-size: 15px;
@@ -797,8 +798,8 @@ button.big { font-size: 17px; padding: 13px 26px; }
 }
 .answer strong { color: var(--accent); }
 
-.modal-help-bar { margin: 14px 0; padding-top: 12px; border-top: 1px solid rgba(43, 45, 49, 0.16); }
-.help-bar-label { display: block; font-size: 13px; color: var(--ink-dim); margin-bottom: 8px; font-weight: 600; }
+.modal-help-bar { margin: 14px 0; padding-top: 12px; border-top: 1px solid var(--line-strong); }
+.help-bar-label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 8px; font-weight: 600; }
 .modal-help-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .help-action-btn {
@@ -815,12 +816,12 @@ button.big { font-size: 17px; padding: 13px 26px; }
 
 /* buttons that sit on the silver modal */
 .modal-card button.primary { box-shadow: 0 2px 0 var(--accent-press); }
-.modal-card button.secondary { background: rgba(43, 45, 49, 0.1); color: var(--ink); border-color: rgba(43, 45, 49, 0.28); }
+.modal-card button.secondary { background: rgba(217, 218, 220, 0.1); color: var(--heading); border-color: var(--line-strong); }
 .modal-card button.steal { background: var(--grey); color: var(--accent); border-color: var(--grey); }
 .modal-card button.success { color: #0C2A1B; }
 
 .winner-card { text-align: center; }
-#winner-text { font-size: 21px; line-height: 1.7; margin: 16px 0; text-wrap: balance; color: var(--ink); }
+#winner-text { font-size: 21px; line-height: 1.7; margin: 16px 0; text-wrap: balance; color: var(--heading); }
 
 @starting-style {
   .modal:not(.hidden) { opacity: 0; }
@@ -1228,7 +1229,7 @@ button.big { font-size: 17px; padding: 13px 26px; }
   button.success:hover:not(:disabled) { filter: brightness(1.08); }
   button.danger:hover:not(:disabled) { filter: brightness(1.1); }
 
-  .modal-card button.secondary:hover:not(:disabled) { background: rgba(43, 45, 49, 0.2); border-color: rgba(43, 45, 49, 0.45); }
+  .modal-card button.secondary:hover:not(:disabled) { background: rgba(217, 218, 220, 0.2); border-color: rgba(217, 218, 220, 0.45); }
   .modal-card button.steal:hover:not(:disabled) { background: var(--accent); color: var(--ink); border-color: var(--accent); }
 
   .hub-card:hover {
@@ -1243,7 +1244,7 @@ button.big { font-size: 17px; padding: 13px 26px; }
   .help-choice-card:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .help-choice-card.selected:hover { border-color: var(--accent); background: var(--accent-soft); }
   .q-btn:hover:not(:disabled) { background: var(--accent); color: var(--ink); box-shadow: 0 3px 0 var(--accent-press); transform: translateY(-1px); }
-  .choice-btn:hover:not(:disabled) { border-color: var(--ink); background: #fff; }
+  .choice-btn:hover:not(:disabled) { border-color: var(--accent); background: #4A4D55; }
   .help-action-btn:hover:not(:disabled) { background: var(--accent); color: var(--ink); }
   .feud-answer-slot:hover:not(.revealed) { border-color: var(--accent); background: var(--surface); }
 }

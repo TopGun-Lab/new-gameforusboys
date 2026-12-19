@@ -4,6 +4,11 @@
   const ROOM = window.SupabaseOnline.normalizeRoomCode(params.get("room") || "");
   const GAME_TYPE = (params.get("game") || "").toLowerCase();
 
+  const QUESTION_TIME_BY_VALUE = { 200: 25, 400: 35, 600: 45 };
+  function questionTimeFor(points) {
+    return QUESTION_TIME_BY_VALUE[points] || 45;
+  }
+
   let roomApi = null;
   let gameState = null;
   let playersList = [];
@@ -248,6 +253,7 @@
           <button id="reveal-btn" class="primary">إظهار الإجابة</button>
           <button id="correct-btn" class="success hidden">إجابة صحيحة</button>
           <button id="wrong-btn" class="danger hidden">إجابة خاطئة</button>
+          <button id="steal-btn" class="danger hidden">🥷 سرقة</button>
           <button id="close-btn" class="secondary">إغلاق</button>
         </div>
       </div></div>
@@ -351,17 +357,24 @@
       });
     }
 
+    const oppTeam = g.current === "A" ? "B" : "A";
+    const canSteal = m.revealed && !m.stealUsed && (myTeam() === oppTeam || isHost);
+
     setHidden("reveal-btn", m.revealed);
     setHidden("correct-btn", !m.revealed);
     setHidden("wrong-btn", !m.revealed);
+    setHidden("steal-btn", !(m.revealed && !m.stealUsed));
+
     og("reveal-btn").disabled = !myTurn;
     og("correct-btn").disabled = !myTurn;
     og("wrong-btn").disabled = !myTurn;
+    og("steal-btn").disabled = !canSteal;
     og("close-btn").disabled = !myTurn;
 
     og("reveal-btn").onclick = () => act("trivia_reveal", {});
     og("correct-btn").onclick = () => act("trivia_award", { correct: true });
     og("wrong-btn").onclick = () => act("trivia_award", { correct: false });
+    og("steal-btn").onclick = () => act("trivia_steal", {});
     og("close-btn").onclick = () => act("trivia_close", {});
 
     if (uiTimer) clearInterval(uiTimer);
@@ -373,11 +386,18 @@
         timerEl.textContent = "—";
         return;
       }
+      if (cur.timedOut) {
+        timerEl.textContent = "انتهى الوقت";
+        return;
+      }
       const left = Math.max(0, Math.ceil((cur.deadline - Date.now()) / 1000));
       timerEl.textContent = left;
-      if (isHost && Date.now() >= cur.deadline) {
-        applyHostAction("trivia_reveal", {}, "system");
-        syncState();
+      if (Date.now() >= cur.deadline) {
+        timerEl.textContent = "انتهى الوقت";
+        if (isHost && !cur.timedOut) {
+          cur.timedOut = true;
+          syncState();
+        }
       }
     };
     upd();
@@ -394,6 +414,8 @@
       const key = `${payload.catIdx}-${payload.qIdx}`;
       if (g.used.includes(key)) return;
       const blocked = g.blockedTeam === g.current;
+      const qVal = g.categories[payload.catIdx].questions[payload.qIdx].value;
+      const secs = questionTimeFor(qVal);
       g.modal = {
         catIdx: payload.catIdx,
         qIdx: payload.qIdx,
@@ -403,10 +425,12 @@
         badges: [],
         multiplier: 1,
         pitActive: false,
-        deadline: Date.now() + 45000,
+        deadline: Date.now() + secs * 1000,
         choices: null,
         selectedChoice: null,
-        blocked
+        blocked,
+        stealUsed: false,
+        timedOut: false
       };
       if (blocked) {
         g.modal.badges.push("🚫 محظور");
@@ -452,6 +476,7 @@
         m.badges.push("💡 تلميح");
       } else if (item.id === "time") {
         m.deadline += 20000;
+        m.timedOut = false;
         m.badges.push("📞 +20 ثانية");
       } else if (item.id === "block") {
         g.blockedTeam = g.current === "A" ? "B" : "A";
@@ -483,6 +508,28 @@
         const b = g.scores.B;
         g.winnerText = a > b ? `فاز ${g.names.A} بنتيجة ${a} - ${b}` : b > a ? `فاز ${g.names.B} بنتيجة ${b} - ${a}` : `تعادل ${a} - ${b}`;
       }
+      return;
+    }
+    if (action === "trivia_steal") {
+      if (!m.revealed || m.stealUsed) return;
+      const opp = g.current === "A" ? "B" : "A";
+      if (team !== opp && actorId !== gameState.hostId) return;
+      const q = g.categories[m.catIdx].questions[m.qIdx];
+      const stealPoints = Math.round((q.value / 2) * (m.multiplier || 1));
+      g.scores[opp] += stealPoints;
+      m.stealUsed = true;
+      const key = `${m.catIdx}-${m.qIdx}`;
+      if (!g.used.includes(key)) g.used.push(key);
+      g.modal = null;
+      g.current = opp;
+      const total = g.categories.reduce((s, c) => s + c.questions.length, 0);
+      if (g.used.length >= total) {
+        g.gameOver = true;
+        const a = g.scores.A;
+        const b = g.scores.B;
+        g.winnerText = a > b ? `فاز ${g.names.A} بنتيجة ${a} - ${b}` : b > a ? `فاز ${g.names.B} بنتيجة ${b} - ${a}` : `تعادل ${a} - ${b}`;
+      }
+      return;
     }
   }
 

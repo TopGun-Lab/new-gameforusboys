@@ -51,14 +51,12 @@
         </div>
       </section>
 
-
       <div class="hub-intro">
         <h2>اختر اللعبة</h2>
         <p class="muted">أربع ألعاب جماعية — العبها مع أصدقائك أونلاين من أي مكان (أنشئ غرفة أعلاه وشارك الرابط).</p>
       </div>
 
       <div class="hub-grid">
-        <!-- Game 1: Trivia -->
         <article class="hub-card available" id="card-trivia">
           <div class="hub-card-top">
             <span class="hub-badge active-badge-hub">جاهزة للعب</span>
@@ -71,7 +69,6 @@
           <button class="primary big full-width" onclick="openTriviaFlow()">العب الآن</button>
         </article>
 
-        <!-- Game 2: Family Feud -->
         <article class="hub-card available" id="card-feud">
           <div class="hub-card-top">
             <span class="hub-badge active-badge-hub">جاهزة للعب</span>
@@ -84,7 +81,6 @@
           <button class="primary big full-width" onclick="openFeudFlow()">العب الآن</button>
         </article>
 
-        <!-- Game 3: Leaderboard -->
         <article class="hub-card available" id="card-leaderboard">
           <div class="hub-card-top">
             <span class="hub-badge active-badge-hub">جاهزة للعب</span>
@@ -97,7 +93,6 @@
           <button class="primary big full-width" onclick="openLeaderboardFlow()">العب الآن</button>
         </article>
 
-        <!-- Game 4: Impostor -->
         <article class="hub-card available" id="card-impostor">
           <div class="hub-card-top">
             <span class="hub-badge active-badge-hub">جاهزة للعب</span>
@@ -429,6 +424,7 @@
           <button id="reveal-btn" class="primary">إظهار الإجابة</button>
           <button id="correct-btn" class="success hidden">إجابة صحيحة</button>
           <button id="wrong-btn" class="danger hidden">إجابة خاطئة</button>
+          <button id="steal-btn" class="danger hidden">🥷 سرقة</button>
           <button id="close-btn" class="secondary">إغلاق</button>
         </div>
       </div>
@@ -476,19 +472,19 @@
           </label>
         </div>
 
-            <div class="two-col" style="margin-bottom: 14px;">
-        <label>
-                  عدد الجولات
-     <select id="imp-rounds-count">
-        <option value="2">جولتان</option>
-        <option value="3" selected>3 جولات</option>
-       <option value="4">4 جولات</option>
-       <option value="5">5 جولات</option>
-      </select>
-        </label>
-            </div>
+        <div class="two-col" style="margin-bottom: 14px;">
+          <label>
+            عدد الجولات
+            <select id="imp-rounds-count">
+              <option value="2">جولتان</option>
+              <option value="3" selected>3 جولات</option>
+              <option value="4">4 جولات</option>
+              <option value="5">5 جولات</option>
+            </select>
+          </label>
+        </div>
 
-<div id="imp-player-fields" class="two-col"></div>
+        <div id="imp-player-fields" class="two-col"></div>
 
         <div class="center-actions">
           <button class="secondary" onclick="goToHub()">رجوع للرئيسية</button>
@@ -633,7 +629,7 @@
 
   <script src="questions.js?v=26"></script>
   <script src="questions-extra.js?v=26"></script>
-  <script src="game.js?v=26"></script>
+  <script src="game.js?v=27"></script>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-online.js?v=25"></script>
@@ -812,7 +808,6 @@
           og("online-status-badge").textContent = "غير متصل";
         });
 
-        // Save originals
         const origTrivia = window.openTriviaFlow;
         const origFeud = window.openFeudFlow;
         const origLb = window.openLeaderboardFlow;
@@ -820,7 +815,6 @@
         const origStartGameFromLobby = window.startGameFromLobby;
         const origStartImpostorGame = window.startImpostorGame;
 
-        // Online Trivia: host goes through category + help selection
         window.openTriviaFlow = () => {
           if (window.SupabaseRoom && !onPlayPage()) {
             const myId = SupabaseOnline.getPlayerId();
@@ -845,7 +839,6 @@
           return origTrivia && origTrivia();
         };
 
-        // Online Trivia start from lobby uses chosen cats + chosen help
         window.startGameFromLobby = () => {
           if (window.SupabaseRoom && window.onlineTriviaSetup) {
             if (state.lobbyHelpA.length !== 3 || state.lobbyHelpB.length !== 3) {
@@ -890,7 +883,6 @@
           return origLb && origLb();
         };
 
-        // Online Impostor setup
         window.openImpostorFlow = () => {
           if (window.SupabaseRoom && !onPlayPage()) {
             const myId = SupabaseOnline.getPlayerId();
@@ -929,7 +921,6 @@
           return origImp && origImp();
         };
 
-        // Online Impostor start
         window.startImpostorGame = () => {
           if (window.SupabaseRoom && window.onlineImpostorSetup) {
             const ordered = orderedPlayers(window.SupabaseRoom.channel.presenceState());
@@ -990,7 +981,5 @@
       });
     })();
   </script>
-</body>
-</html>
 </body>
 </html>

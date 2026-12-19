@@ -10,6 +10,7 @@ const QUESTION_TIME_BY_VALUE = { 200: 25, 400: 35, 600: 45 };
 function questionTimeFor(points) {
   return QUESTION_TIME_BY_VALUE[points] || TOTAL_TIME;
 }
+
 // ===== Persistent Progress Storage =====
 const STORAGE_KEYS = {
   feudUsed: "asbghm_feud_used_v1",
@@ -36,9 +37,6 @@ function clearProgressStorage() {
 }
 
 // ===== Trivia board builder =====
-// كل فئة قد تحتوي على عدد كبير من الأسئلة (20 مثلاً)، لكن اللوحة تعرض 6 فقط:
-// سؤالان من كل مستوى نقاط (200 / 400 / 600). نفضّل الأسئلة التي لم تُلعب من قبل،
-// وعندما تُستهلك أسئلة مستوى ما نعيد تدويرها تلقائياً، فتبقى الفئة متاحة دائماً.
 const BOARD_PER_TIER = 2;
 
 function triviaKey(cat, q) {
@@ -200,7 +198,6 @@ function getHelpMeta(id) {
   return HELP_CARDS.find((h) => h.id === id);
 }
 
-// خلط عادل (Fisher–Yates) — الطريقة القديمة sort(() => Math.random() - 0.5) غير منحازة إحصائياً بشكل صحيح
 function shuffleArray(arr) {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -297,7 +294,6 @@ function populateLbTopics() {
   randomOpt.textContent = "🎲 عشوائي (موضوع جديد)";
   select.appendChild(randomOpt);
 
-  // كل المواضيع تبقى متاحة دائماً؛ نضع علامة ✓ على ما تم لعبه سابقاً فقط
   const usedPrompts = loadSet(STORAGE_KEYS.lbUsedPrompts);
   LEADERBOARD_PROMPTS.forEach((p) => {
     const opt = document.createElement("option");
@@ -318,7 +314,6 @@ function startLeaderboardGame() {
   const turns = parseInt($("lb-turns-select").value, 10) || 5;
   const topicId = $("lb-topic-select").value;
 
-  // الموضوع المختار يُلعب دائماً (حتى لو لُعب سابقاً)، والعشوائي يفضّل غير الملعوب
   const prompt = resolveLbPrompt(topicId);
   markLbPromptUsed(prompt.id);
 
@@ -924,7 +919,6 @@ function startGameFromLobby() {
   state.blockedTeam = null;
   state.teamA.help = state.lobbyHelpA.map((id) => ({ id, used: false }));
   state.teamB.help = state.lobbyHelpB.map((id) => ({ id, used: false }));
-  // لوحة جديدة في كل لعبة: 6 أسئلة لكل فئة من بين الأسئلة المتاحة
   state.activeCategories = buildBoardCategories(
     QUESTIONS.filter((c) => state.selectedCategoryIds.has(c.id))
   );
@@ -1042,7 +1036,14 @@ function openQuestion(catIndex, qIndex) {
   updateTimerDisplay();
   startQuestionTimer();
 
-  function startQuestionTimer() {
+  renderModalHelpButtons();
+
+  setHidden("question-modal", false);
+  $("question-modal").setAttribute("aria-hidden", "false");
+}
+
+// Timer helpers moved to top-level so useHelpCard can restart after timeout
+function startQuestionTimer() {
   clearTimer();
   state.timerId = setInterval(() => {
     state.timeLeft--;
@@ -1057,12 +1058,6 @@ function openQuestion(catIndex, qIndex) {
 function handleQuestionTimeout() {
   // لا نكشف الإجابة تلقائياً — نترك المضيف يضغط "إظهار الإجابة" يدوياً
   $("timer").textContent = "انتهى الوقت";
-}
-
-  renderModalHelpButtons();
-
-  setHidden("question-modal", false);
-  $("question-modal").setAttribute("aria-hidden", "false");
 }
 
 function renderModalHelpButtons() {
@@ -1119,7 +1114,7 @@ function useHelpCard(teamKey, item) {
   } else if (item.id === "hint") {
     setHidden("hint-box", false);
     addActiveBadge("💡 تلميح مفعّل");
-    } else if (item.id === "time") {
+  } else if (item.id === "time") {
     state.timeLeft += 20;
     updateTimerDisplay();
     if (!state.timerId && $("answer-box").classList.contains("hidden")) {
@@ -1219,6 +1214,7 @@ function award(isCorrect) {
 
   if (state.used.size >= totalBoardQuestions()) showWinner();
 }
+
 function awardSteal() {
   if (!state.active) return;
 
@@ -1265,7 +1261,11 @@ function clearTimer() {
 }
 
 function updateTimerDisplay() {
-  $("timer").textContent = Math.max(0, state.timeLeft);
+  if (state.timeLeft <= 0) {
+    $("timer").textContent = "انتهى الوقت";
+  } else {
+    $("timer").textContent = state.timeLeft;
+  }
 }
 
 function showWinner() {
@@ -1294,7 +1294,6 @@ function renderImpPlayerFields(names = null) {
     container.appendChild(label);
   }
 }
-
 
 function startImpostorGame() {
   const count = parseInt($("imp-player-count").value, 10) || 4;
@@ -1352,6 +1351,7 @@ function startImpostorGame() {
   setHidden("imp-roles", false);
   renderImpRoleStep();
 }
+
 function renderImpRoleStep() {
   const p = impostorState.players[impostorState.roleIndex];
   if (!p) return;
@@ -1380,7 +1380,6 @@ function hideAndNextImpRole() {
   }
 }
 
-
 function startImpDiscussion() {
   const n = impostorState.players.length || 1;
   impostorState.currentRound = 1;
@@ -1395,6 +1394,7 @@ function startImpDiscussion() {
   if (nextTurnBtn) nextTurnBtn.disabled = false;
   renderImpTable();
 }
+
 function updateImpRoundLabel() {
   const el = $("imp-round-label");
   if (!el) return;
@@ -1472,7 +1472,6 @@ function nextImpPrompt() {
   impostorState.promptIndex = (impostorState.promptIndex + 1) % IMPOSTOR_PROMPTS.length;
   $("imp-suggested-question").textContent = IMPOSTOR_PROMPTS[impostorState.promptIndex];
 }
-
 
 function goToImpVoting() {
   setHidden("imp-discussion", true);
@@ -1636,14 +1635,10 @@ function init() {
     renderCategoryLibrary();
   });
 
-
-
-  on("reset-btn", "click", () => { });
-
   on("reveal-btn", "click", revealAnswer);
   on("correct-btn", "click", () => award(true));
   on("wrong-btn", "click", () => award(false));
-  on("steal-btn", "click", awardSteal);   // ← NEW
+  on("steal-btn", "click", awardSteal);
   on("close-btn", "click", closeQuestionModal);
 
   on("play-again-same-btn", "click", restartSameSetup);
